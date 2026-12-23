@@ -99,7 +99,7 @@ public sealed class VirtualizedCsvGrid : Grid
         _vScroll = new ScrollBar
         {
             Orientation = Orientation.Vertical,
-            Width = 16,
+            Width = 14,
             Minimum = 0,
             SmallChange = 1,
             LargeChange = 25
@@ -121,7 +121,7 @@ public sealed class VirtualizedCsvGrid : Grid
         _hScroll = new ScrollBar
         {
             Orientation = Orientation.Horizontal,
-            Height = 16,
+            Height = 14,
             Minimum = 0,
             SmallChange = 40,
             LargeChange = 240

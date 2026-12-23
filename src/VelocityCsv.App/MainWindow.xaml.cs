@@ -22,15 +22,17 @@ public partial class MainWindow : Window
     private bool _suppressFormulaSync;
     private bool _suppressDelimiterComboEvent;
     private readonly DispatcherTimer _telemetryTimer;
+    private UpdateCheckResult? _latestBackgroundUpdateCheck;
 
     private sealed record SearchResultRowItem(SearchMatch Match, string DisplayLine)
     {
         public override string ToString() => DisplayLine;
     }
 
-    public MainWindow(string? initialFilePath = null)
+    public MainWindow(string? initialFilePath = null, bool justUpdated = false)
     {
         InitializeComponent();
+        WindowThemeHelper.ApplyDarkTitleBar(this);
 
         CsvGrid.ActiveCellChanged += CsvGrid_ActiveCellChanged;
         CsvGrid.DocumentMutated += (_, _) => OnDocumentMutated();
@@ -50,9 +52,70 @@ public partial class MainWindow : Window
             else
             {
                 AttachNewDocument(CsvDocument.CreateNew(columns: 8, initialDataRows: 30, hasHeader: true));
+                if (justUpdated)
+                {
+                    SetStatus($"Updated successfully to VelocityCSV v{SelfUpdateCoordinator.CurrentVersionDisplay}!");
+                }
             }
             CsvGrid.Focus();
+            _ = CheckForUpdatesSilentlyOnStartupAsync();
         };
+    }
+
+    private async Task CheckForUpdatesSilentlyOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            UpdateCheckResult res = await AppUpdateChecker.CheckForUpdatesAsync(SelfUpdateCoordinator.CurrentVersion);
+            if (res.IsUpdateAvailable && res.LatestRelease != null)
+            {
+                _latestBackgroundUpdateCheck = res;
+                BtnUpdateAvailable.Content = $"⬇ Update to {res.LatestRelease.TagName}";
+                BtnUpdateAvailable.Visibility = Visibility.Visible;
+            }
+        }
+        catch
+        {
+            // Silent startup check never interrupts offline users
+        }
+    }
+
+    private void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new UpdateDialog(
+            this,
+            confirmCanRestartApp: ConfirmDiscardOrSaveIfDirty,
+            prefetchedResult: _latestBackgroundUpdateCheck);
+        dlg.ShowDialog();
+        _latestBackgroundUpdateCheck = null;
+    }
+
+    private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo($"https://github.com/{AppUpdateChecker.RepoOwner}/{AppUpdateChecker.RepoName}")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(
+            this,
+            $"VelocityCSV v{SelfUpdateCoordinator.CurrentVersionDisplay}\n\n" +
+            "High-speed 64-bit Windows CSV & TSV Editor for multi-GB files.\n" +
+            "• 64-bit Memory-Mapped File I/O & SIMD Sparse Row Index\n" +
+            "• Multi-Core Plain-Text & Regex Search and Replace\n" +
+            "• Self-Contained Single-File Distribution\n\n" +
+            $"GitHub: https://github.com/{AppUpdateChecker.RepoOwner}/{AppUpdateChecker.RepoName}",
+            "About VelocityCSV",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
     }
 
     // ===================== DOCUMENT LIFECYCLE =====================

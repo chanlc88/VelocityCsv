@@ -22,6 +22,7 @@ public static class Program
             await RunTest("Sparse Row Index Checkpoints, Piece-Table Edits & Undo/Redo", () => TestPieceTableAndUndoRedo(tempDir));
             await RunTest("Plain Text & Regex Search/Replace (Capture Groups, Lookahead, Scope)", () => TestSearchAndRegexReplace(tempDir));
             await RunTest("Atomic In-Place Streaming Save & EOF Boundary Safety", () => TestAtomicStreamingSave(tempDir));
+            await RunTest("GitHub Release Update Version & Asset JSON Parser", TestAppUpdateChecker);
             await RunTest("1,500,000-Row Stress Test & Multi-Core Regex Benchmark", () => TestLargeFileBenchmark(tempDir));
         }
         finally
@@ -253,6 +254,46 @@ public static class Program
             AssertEqual("gamma", reopened.GetCell(2, 1), "Row 2");
             AssertEqual("delta", reopened.GetCell(3, 1), "Row 3");
         }
+    }
+
+    private static Task TestAppUpdateChecker()
+    {
+        AssertTrue(AppUpdateChecker.TryParseTagVersion("v1.1.0", out Version? v110) && v110 == new Version(1, 1, 0, 0), "Parse v1.1.0");
+        AssertTrue(AppUpdateChecker.TryParseTagVersion("V2.0.3-rc1", out Version? v203) && v203 == new Version(2, 0, 3, 0), "Parse V2.0.3-rc1");
+        AssertTrue(AppUpdateChecker.IsNewerVersion(new Version(1, 0, 0), new Version(1, 1, 0)), "1.1.0 > 1.0.0");
+        AssertTrue(!AppUpdateChecker.IsNewerVersion(new Version(1, 1, 0), new Version(1, 1, 0)), "1.1.0 not > 1.1.0");
+        AssertTrue(!AppUpdateChecker.IsNewerVersion(new Version(1, 2, 0), new Version(1, 1, 9)), "1.1.9 not > 1.2.0");
+
+        const string sampleReleaseJson = """
+        {
+          "tag_name": "v1.2.0",
+          "name": "VelocityCSV v1.2.0",
+          "body": "### Fixes\n- Dark menu chrome\n- Built-in auto-updater",
+          "html_url": "https://github.com/chanlc88/VelocityCsv/releases/tag/v1.2.0",
+          "published_at": "2026-12-23T07:00:00Z",
+          "assets": [
+            {
+              "name": "VelocityCsv-Setup.exe",
+              "size": 64900000,
+              "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCsv-Setup.exe"
+            },
+            {
+              "name": "VelocityCsv.exe",
+              "size": 64900000,
+              "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCsv.exe"
+            }
+          ]
+        }
+        """;
+
+        AssertTrue(AppUpdateChecker.TryParseGitHubReleaseJson(sampleReleaseJson, out ReleaseUpdateInfo? info, out string? err) && info != null,
+            $"Parse GitHub release JSON ({err})");
+        AssertEqual("v1.2.0", info!.TagName, "TagName");
+        AssertEqual("VelocityCsv.exe", info.AssetFileName, "Preferred VelocityCsv.exe asset");
+        AssertEqual(64900000L, info.AssetSizeBytes, "AssetSizeBytes");
+        AssertTrue(AppUpdateChecker.IsNewerVersion(new Version(1, 1, 0), info.ParsedVersion), "v1.2.0 newer than v1.1.0");
+
+        return Task.CompletedTask;
     }
 
     private static async Task TestLargeFileBenchmark(string dir)

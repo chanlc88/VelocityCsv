@@ -27,59 +27,58 @@
         </Grid.RowDefinitions>
 
         <!-- 1. TOP MENU BAR -->
-        <Menu Grid.Row="0" Background="#0F172A" Foreground="#E2E8F0" Padding="4,2" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
-            <Menu.Resources>
-                <Style TargetType="MenuItem">
-                    <Setter Property="Background" Value="#0F172A" />
-                    <Setter Property="Foreground" Value="#E2E8F0" />
-                    <Setter Property="Padding" Value="8,4" />
-                </Style>
-            </Menu.Resources>
+        <Menu Grid.Row="0">
             <MenuItem Header="_File">
                 <MenuItem Header="_New CSV" InputGestureText="Ctrl+N" Click="NewFile_Click" />
                 <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Click="OpenFile_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveFile_Click" />
                 <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S" Click="SaveFileAs_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="Generate Large _Test CSV..." Click="GenerateTestCsv_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="Exit_Click" />
             </MenuItem>
             <MenuItem Header="_Edit">
                 <MenuItem x:Name="MenuUndo" Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click" />
                 <MenuItem x:Name="MenuRedo" Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="Copy_Click" />
                 <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="Paste_Click" />
                 <MenuItem Header="Clear Selected Cells" InputGestureText="Del" Click="ClearCells_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="Insert Row _Above" Click="InsertRowAbove_Click" />
                 <MenuItem Header="Insert Row _Below" Click="InsertRowBelow_Click" />
                 <MenuItem Header="_Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="Insert Column _Left" Click="InsertColumnLeft_Click" />
                 <MenuItem Header="Insert Column _Right" Click="InsertColumnRight_Click" />
                 <MenuItem Header="Re_name Active Column..." Click="RenameColumn_Click" />
                 <MenuItem Header="Delete Active Col_umn" Click="DeleteColumn_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="_Go To Row..." InputGestureText="Ctrl+G" Click="GoToRow_Click" />
             </MenuItem>
             <MenuItem Header="_Search">
                 <MenuItem Header="_Find..." InputGestureText="Ctrl+F" Click="ShowFind_Click" />
                 <MenuItem Header="Find &amp; _Replace..." InputGestureText="Ctrl+H" Click="ShowReplace_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="Find _Next" InputGestureText="F3" Click="FindNext_Click" />
                 <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="FindPrev_Click" />
                 <MenuItem Header="Find _All Matches" InputGestureText="Ctrl+Shift+F" Click="FindAll_Click" />
             </MenuItem>
             <MenuItem Header="F_ormat">
                 <MenuItem x:Name="MenuHasHeader" Header="First Row is _Header" IsCheckable="True" IsChecked="True" Click="ToggleHeaderRow_Click" />
-                <Separator Background="#334155" />
+                <Separator />
                 <MenuItem Header="Delimiter: _Comma (,)" Tag="," Click="ChangeDelimiterMenu_Click" />
                 <MenuItem Header="Delimiter: _Tab (\t)" Tag="&#x9;" Click="ChangeDelimiterMenu_Click" />
                 <MenuItem Header="Delimiter: _Semicolon (;)" Tag=";" Click="ChangeDelimiterMenu_Click" />
                 <MenuItem Header="Delimiter: _Pipe (|)" Tag="|" Click="ChangeDelimiterMenu_Click" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Check for Updates..." Click="CheckForUpdates_Click" />
+                <MenuItem Header="View _GitHub Repository" Click="OpenGitHubRepo_Click" />
+                <Separator />
+                <MenuItem Header="_About VelocityCSV" Click="About_Click" />
             </MenuItem>
         </Menu>
 
@@ -129,6 +128,16 @@
                     <ComboBoxItem Content="Semicolon (;)" Tag=";" />
                     <ComboBoxItem Content="Pipe (|)" Tag="|" />
                 </ComboBox>
+
+                <Button x:Name="BtnUpdateAvailable"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Background="#059669"
+                        BorderBrush="#34D399"
+                        Margin="10,0,0,0"
+                        Content="⬇ Update Available"
+                        Visibility="Collapsed"
+                        ToolTip="A newer version of VelocityCSV is available on GitHub — click to install"
+                        Click="CheckForUpdates_Click" />
             </WrapPanel>
         </Border>
 

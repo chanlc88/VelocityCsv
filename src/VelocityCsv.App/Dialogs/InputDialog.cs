@@ -15,6 +15,7 @@ public sealed class InputDialog : Window
 
     public InputDialog(Window owner, string title, string prompt, string defaultValue = "")
     {
+        WindowThemeHelper.ApplyDarkTitleBar(this);
         Owner = owner;
         Title = title;
         Width = 420;

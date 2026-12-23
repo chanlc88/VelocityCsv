@@ -86,7 +86,7 @@ public static class SetupInstaller
         if (key != null)
         {
             key.SetValue("DisplayName", "VelocityCSV");
-            key.SetValue("DisplayVersion", "1.0.0");
+            key.SetValue("DisplayVersion", SelfUpdateCoordinator.CurrentVersionDisplay);
             key.SetValue("Publisher", "VelocityCSV");
             key.SetValue("DisplayIcon", targetExe);
             key.SetValue("InstallLocation", installDir);
@@ -200,6 +200,7 @@ public sealed class SetupWindow : Window
 
     public SetupWindow(string defaultDir)
     {
+        WindowThemeHelper.ApplyDarkTitleBar(this);
         Title = "VelocityCSV Setup";
         Width = 540;
         Height = 400;
