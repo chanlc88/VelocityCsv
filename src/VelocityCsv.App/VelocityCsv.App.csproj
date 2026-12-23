@@ -9,9 +9,15 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>VelocityCsv</AssemblyName>
     <Product>VelocityCSV</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
+    <ApplicationIcon>Assets\VelocityCsv.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\VelocityCsv.ico" />
+    <Resource Include="Assets\VelocityCsvLogo.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\VelocityCsv.Core\VelocityCsv.Core.csproj" />

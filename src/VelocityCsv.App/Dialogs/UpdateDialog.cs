@@ -46,8 +46,14 @@ public sealed class UpdateDialog : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // Header
-        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        // Header with VelocityCSV icon
+        var headerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        Image logoImg = WindowThemeHelper.CreateLogoImage(46);
+        logoImg.Margin = new Thickness(0, 0, 14, 0);
+        DockPanel.SetDock(logoImg, Dock.Left);
+        headerRow.Children.Add(logoImg);
+
+        var header = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         _headlineText = new TextBlock
         {
             Text = "Checking for updates...",
@@ -64,8 +70,9 @@ public sealed class UpdateDialog : Window
         };
         header.Children.Add(_headlineText);
         header.Children.Add(_subheadText);
-        Grid.SetRow(header, 0);
-        root.Children.Add(header);
+        headerRow.Children.Add(header);
+        Grid.SetRow(headerRow, 0);
+        root.Children.Add(headerRow);
 
         // Release notes viewer
         var notesBorder = new Border

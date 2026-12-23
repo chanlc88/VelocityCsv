@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/VelocityCsv.App/Assets/VelocityCsvLogo.png" width="128" height="128" alt="VelocityCSV Logo" />
+</p>
+
 # VelocityCSV
 
 A high-performance, 100% self-contained 64-bit Windows CSV/TSV editor engineered for **multi-gigabyte (10 GB+, 100M+ row)** files with zero external runtime dependencies.

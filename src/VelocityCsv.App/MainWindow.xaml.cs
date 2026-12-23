@@ -105,17 +105,8 @@ public partial class MainWindow : Window
 
     private void About_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(
-            this,
-            $"VelocityCSV v{SelfUpdateCoordinator.CurrentVersionDisplay}\n\n" +
-            "High-speed 64-bit Windows CSV & TSV Editor for multi-GB files.\n" +
-            "• 64-bit Memory-Mapped File I/O & SIMD Sparse Row Index\n" +
-            "• Multi-Core Plain-Text & Regex Search and Replace\n" +
-            "• Self-Contained Single-File Distribution\n\n" +
-            $"GitHub: https://github.com/{AppUpdateChecker.RepoOwner}/{AppUpdateChecker.RepoName}",
-            "About VelocityCSV",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        var dlg = new AboutDialog(this);
+        dlg.ShowDialog();
     }
 
     // ===================== DOCUMENT LIFECYCLE =====================

@@ -26,8 +26,16 @@
             <RowDefinition Height="Auto" /> <!-- Status Bar -->
         </Grid.RowDefinitions>
 
-        <!-- 1. TOP MENU BAR -->
-        <Menu Grid.Row="0">
+        <!-- 1. TOP MENU BAR WITH BRAND ICON -->
+        <Border Grid.Row="0" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,0,0,0">
+            <DockPanel>
+                <Image Source="pack://application:,,,/Assets/VelocityCsvLogo.png"
+                       Width="20"
+                       Height="20"
+                       Margin="2,0,6,0"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+                <Menu BorderThickness="0">
             <MenuItem Header="_File">
                 <MenuItem Header="_New CSV" InputGestureText="Ctrl+N" Click="NewFile_Click" />
                 <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Click="OpenFile_Click" />
@@ -80,7 +88,9 @@
                 <Separator />
                 <MenuItem Header="_About VelocityCSV" Click="About_Click" />
             </MenuItem>
-        </Menu>
+                </Menu>
+            </DockPanel>
+        </Border>
 
         <!-- 2. ACTION TOOLBAR -->
         <Border Grid.Row="1" Background="#131C31" BorderBrush="#263449" BorderThickness="0,0,0,1" Padding="10,6">

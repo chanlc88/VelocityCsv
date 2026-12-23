@@ -214,7 +214,13 @@ public sealed class SetupWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var header = new StackPanel();
+        var headerRow = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        Image logoImg = WindowThemeHelper.CreateLogoImage(58);
+        logoImg.Margin = new Thickness(0, 0, 14, 0);
+        DockPanel.SetDock(logoImg, Dock.Left);
+        headerRow.Children.Add(logoImg);
+
+        var header = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         header.Children.Add(new TextBlock
         {
             Text = "Install VelocityCSV",
@@ -227,11 +233,12 @@ public sealed class SetupWindow : Window
             Text = "Self-contained 64-bit Windows CSV Editor for multi-GB files — no external runtimes or libraries required.",
             FontSize = 12.5,
             Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
-            Margin = new Thickness(0, 4, 0, 16),
+            Margin = new Thickness(0, 4, 0, 0),
             TextWrapping = TextWrapping.Wrap
         });
-        Grid.SetRow(header, 0);
-        root.Children.Add(header);
+        headerRow.Children.Add(header);
+        Grid.SetRow(headerRow, 0);
+        root.Children.Add(headerRow);
 
         var body = new StackPanel();
         body.Children.Add(new TextBlock
