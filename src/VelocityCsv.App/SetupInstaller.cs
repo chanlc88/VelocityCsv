@@ -33,9 +33,10 @@ public static class SetupInstaller
         if (args.Length == 0 && !string.IsNullOrEmpty(Environment.ProcessPath))
         {
             string exeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath);
-            if (exeName.EndsWith("-Setup", StringComparison.OrdinalIgnoreCase) ||
-                exeName.EndsWith("_Setup", StringComparison.OrdinalIgnoreCase) ||
-                exeName.EndsWith("Installer", StringComparison.OrdinalIgnoreCase))
+            // Match browser-suffixed downloads too, e.g. "VelocityCsv-Setup (1).exe" or "VelocityCsv-Setup - Copy.exe"
+            if (exeName.Contains("-Setup", StringComparison.OrdinalIgnoreCase) ||
+                exeName.Contains("_Setup", StringComparison.OrdinalIgnoreCase) ||
+                exeName.Contains("Installer", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

@@ -281,17 +281,40 @@ public static class Program
               "name": "VelocityCsv.exe",
               "size": 64900000,
               "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCsv.exe"
+            },
+            {
+              "name": "VelocityCSV-macOS-arm64.dmg",
+              "size": 58000000,
+              "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCSV-macOS-arm64.dmg"
+            },
+            {
+              "name": "VelocityCSV-macOS-arm64.app.zip",
+              "size": 56500000,
+              "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCSV-macOS-arm64.app.zip"
+            },
+            {
+              "name": "VelocityCSV-macOS-x64.app.zip",
+              "size": 59200000,
+              "browser_download_url": "https://github.com/chanlc88/VelocityCsv/releases/download/v1.2.0/VelocityCSV-macOS-x64.app.zip"
             }
           ]
         }
         """;
 
-        AssertTrue(AppUpdateChecker.TryParseGitHubReleaseJson(sampleReleaseJson, out ReleaseUpdateInfo? info, out string? err) && info != null,
-            $"Parse GitHub release JSON ({err})");
+        AssertTrue(AppUpdateChecker.TryParseGitHubReleaseJson(sampleReleaseJson, out ReleaseUpdateInfo? info, out string? err, UpdatePlatformTarget.WindowsX64) && info != null,
+            $"Parse GitHub release JSON Windows ({err})");
         AssertEqual("v1.2.0", info!.TagName, "TagName");
-        AssertEqual("VelocityCsv.exe", info.AssetFileName, "Preferred VelocityCsv.exe asset");
-        AssertEqual(64900000L, info.AssetSizeBytes, "AssetSizeBytes");
+        AssertEqual("VelocityCsv.exe", info.AssetFileName, "Preferred Windows VelocityCsv.exe asset");
+        AssertEqual(64900000L, info.AssetSizeBytes, "Windows AssetSizeBytes");
         AssertTrue(AppUpdateChecker.IsNewerVersion(new Version(1, 1, 0), info.ParsedVersion), "v1.2.0 newer than v1.1.0");
+
+        AssertTrue(AppUpdateChecker.TryParseGitHubReleaseJson(sampleReleaseJson, out ReleaseUpdateInfo? macArm, out _, UpdatePlatformTarget.MacOsArm64) && macArm != null,
+            "Parse macOS arm64 asset");
+        AssertEqual("VelocityCSV-macOS-arm64.app.zip", macArm!.AssetFileName, "Preferred macOS arm64 asset");
+
+        AssertTrue(AppUpdateChecker.TryParseGitHubReleaseJson(sampleReleaseJson, out ReleaseUpdateInfo? macX64, out _, UpdatePlatformTarget.MacOsX64) && macX64 != null,
+            "Parse macOS x64 asset");
+        AssertEqual("VelocityCSV-macOS-x64.app.zip", macX64!.AssetFileName, "Preferred macOS x64 asset");
 
         return Task.CompletedTask;
     }

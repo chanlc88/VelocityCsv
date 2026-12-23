@@ -1,0 +1,357 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:VelocityCsv.Mac.Controls"
+        x:Class="VelocityCsv.Mac.MainWindow"
+        Title="VelocityCSV"
+        Width="1320"
+        Height="840"
+        MinWidth="820"
+        MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B1120"
+        Foreground="#F1F5F9"
+        DragDrop.AllowDrop="True">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+
+        <!-- 1. TOP MENU BAR WITH BRAND ICON -->
+        <Border Grid.Row="0" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="8,2">
+            <DockPanel>
+                <Image Source="avares://VelocityCsv/Assets/VelocityCsvLogo.png"
+                       Width="20"
+                       Height="20"
+                       Margin="2,0,8,0"
+                       VerticalAlignment="Center" />
+                <Menu Background="Transparent">
+                    <MenuItem Header="_File">
+                        <MenuItem Header="New CSV   (⌘N)" Click="NewFile_Click" />
+                        <MenuItem Header="Open...   (⌘O)" Click="OpenFile_Click" />
+                        <Separator />
+                        <MenuItem Header="Save   (⌘S)" Click="SaveFile_Click" />
+                        <MenuItem Header="Save As...   (⇧⌘S)" Click="SaveFileAs_Click" />
+                        <Separator />
+                        <MenuItem Header="Generate Large Test CSV..." Click="GenerateTestCsv_Click" />
+                        <Separator />
+                        <MenuItem Header="Quit" Click="Exit_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Edit">
+                        <MenuItem x:Name="MenuUndo" Header="Undo   (⌘Z)" Click="Undo_Click" />
+                        <MenuItem x:Name="MenuRedo" Header="Redo   (⇧⌘Z)" Click="Redo_Click" />
+                        <Separator />
+                        <MenuItem Header="Copy   (⌘C)" Click="Copy_Click" />
+                        <MenuItem Header="Paste   (⌘V)" Click="Paste_Click" />
+                        <MenuItem Header="Clear Selected Cells   (⌫)" Click="ClearCells_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Row Above" Click="InsertRowAbove_Click" />
+                        <MenuItem Header="Insert Row Below" Click="InsertRowBelow_Click" />
+                        <MenuItem Header="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Column Left" Click="InsertColumnLeft_Click" />
+                        <MenuItem Header="Insert Column Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Rename Active Column..." Click="RenameColumn_Click" />
+                        <MenuItem Header="Delete Active Column" Click="DeleteColumn_Click" />
+                        <Separator />
+                        <MenuItem Header="Go To Row...   (⌘G)" Click="GoToRow_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Search">
+                        <MenuItem Header="Find...   (⌘F)" Click="ShowFind_Click" />
+                        <MenuItem Header="Find &amp; Replace...   (⌥⌘F)" Click="ShowReplace_Click" />
+                        <Separator />
+                        <MenuItem Header="Find Next   (F3)" Click="FindNext_Click" />
+                        <MenuItem Header="Find Previous   (⇧F3)" Click="FindPrev_Click" />
+                        <MenuItem Header="Find All Matches   (⇧⌘F)" Click="FindAll_Click" />
+                    </MenuItem>
+                    <MenuItem Header="F_ormat">
+                        <MenuItem x:Name="MenuHasHeader" Header="✓ First Row is Header" Click="ToggleHeaderRowMenu_Click" />
+                        <Separator />
+                        <MenuItem Header="Delimiter: Comma (,)" Tag="," Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: Tab (\t)" Tag="&#x9;" Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: Semicolon (;)" Tag=";" Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: Pipe (|)" Tag="|" Click="ChangeDelimiterMenu_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Help">
+                        <MenuItem Header="Check for Updates..." Click="CheckForUpdates_Click" />
+                        <MenuItem Header="View GitHub Repository" Click="OpenGitHubRepo_Click" />
+                        <Separator />
+                        <MenuItem Header="About VelocityCSV" Click="About_Click" />
+                    </MenuItem>
+                </Menu>
+            </DockPanel>
+        </Border>
+
+        <!-- 2. ACTION TOOLBAR -->
+        <Border Grid.Row="1" Background="#131C31" BorderBrush="#263449" BorderThickness="0,0,0,1" Padding="10,6">
+            <WrapPanel VerticalAlignment="Center">
+                <Button Classes="toolbar" Content="New" ToolTip.Tip="New CSV (⌘N)" Click="NewFile_Click" />
+                <Button Classes="accent" Content="Open CSV..." ToolTip.Tip="Open CSV/TSV File (⌘O)" Click="OpenFile_Click" />
+                <Button Classes="toolbar" Content="Save" ToolTip.Tip="Save (⌘S)" Click="SaveFile_Click" />
+                <Button Classes="toolbar" Content="Save As" ToolTip.Tip="Save As (⇧⌘S)" Click="SaveFileAs_Click" />
+
+                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+
+                <Button x:Name="BtnUndo" Classes="toolbar" Content="↶ Undo" ToolTip.Tip="Undo (⌘Z)" Click="Undo_Click" IsEnabled="False" />
+                <Button x:Name="BtnRedo" Classes="toolbar" Content="↷ Redo" ToolTip.Tip="Redo (⇧⌘Z)" Click="Redo_Click" IsEnabled="False" />
+
+                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+
+                <Button Classes="toolbar" Content="+ Row" ToolTip.Tip="Insert Row Below Active Row" Click="InsertRowBelow_Click" />
+                <Button Classes="toolbar" Content="− Row" ToolTip.Tip="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
+                <Button Classes="toolbar" Content="+ Col" ToolTip.Tip="Insert Column Right" Click="InsertColumnRight_Click" />
+                <Button Classes="toolbar" Content="− Col" ToolTip.Tip="Delete Active Column" Click="DeleteColumn_Click" />
+
+                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+
+                <Button Classes="toolbar" Content="Go To Row..." ToolTip.Tip="Jump to Row Number (⌘G)" Click="GoToRow_Click" />
+                <Button Classes="accent" Content="🔍 Find &amp; Replace" ToolTip.Tip="Search and Regex Replace (⌥⌘F)" Click="ShowReplace_Click" />
+
+                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+
+                <ToggleButton x:Name="BtnHeaderToggle"
+                              Classes="pill"
+                              Content="Header Row"
+                              IsChecked="True"
+                              ToolTip.Tip="Treat first row in file as column headers"
+                              Click="HeaderPill_Click" />
+
+                <ComboBox x:Name="DelimiterCombo"
+                          Width="136"
+                          Margin="6,0,0,0"
+                          SelectedIndex="0"
+                          SelectionChanged="DelimiterCombo_SelectionChanged">
+                    <ComboBoxItem Content="Comma (,)" Tag="," />
+                    <ComboBoxItem Content="Tab (\t)" Tag="&#x9;" />
+                    <ComboBoxItem Content="Semicolon (;)" Tag=";" />
+                    <ComboBoxItem Content="Pipe (|)" Tag="|" />
+                </ComboBox>
+
+                <Button x:Name="BtnUpdateAvailable"
+                        Classes="accent"
+                        Background="#059669"
+                        BorderBrush="#34D399"
+                        Margin="10,0,0,0"
+                        Content="⬇ Update Available"
+                        IsVisible="False"
+                        Click="CheckForUpdates_Click" />
+            </WrapPanel>
+        </Border>
+
+        <!-- 3. FIND & REPLACE BAR -->
+        <Border x:Name="FindReplacePanel"
+                Grid.Row="2"
+                IsVisible="False"
+                Background="#17223B"
+                BorderBrush="#38BDF8"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+                <Grid Grid.Row="0" ColumnDefinitions="68,310,Auto,175,*,Auto">
+                    <TextBlock Grid.Column="0" Text="Find:" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="SemiBold" />
+                    <TextBox x:Name="FindInputBox"
+                             Grid.Column="1"
+                             Classes="dark"
+                             TextChanged="SearchInputs_Changed"
+                             KeyDown="FindInputBox_KeyDown" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
+                        <ToggleButton x:Name="ToggleRegex"
+                                      Classes="pill"
+                                      Content=".* Regex"
+                                      ToolTip.Tip="Use Regular Expression (supports $1, $2, ${name} capture groups in Replace)"
+                                      Click="SearchOptionToggle_Click" />
+                        <ToggleButton x:Name="ToggleMatchCase"
+                                      Classes="pill"
+                                      Content="Aa Case"
+                                      Click="SearchOptionToggle_Click" />
+                        <ToggleButton x:Name="ToggleWholeCell"
+                                      Classes="pill"
+                                      Content="[ab] Whole Cell"
+                                      Click="SearchOptionToggle_Click" />
+                    </StackPanel>
+
+                    <ComboBox x:Name="SearchColumnScopeCombo"
+                              Grid.Column="3"
+                              Width="170"
+                              SelectionChanged="SearchColumnScope_Changed" />
+
+                    <WrapPanel Grid.Column="4" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Button Classes="toolbar" Content="◀ Prev" Click="FindPrev_Click" />
+                        <Button Classes="accent" Content="Next ▶" Click="FindNext_Click" />
+                        <Button Classes="toolbar" Content="Find All" Click="FindAll_Click" />
+                    </WrapPanel>
+
+                    <Button Grid.Column="5"
+                            Classes="toolbar"
+                            Content="✕"
+                            Padding="8,3"
+                            Click="CloseFindBar_Click" />
+                </Grid>
+
+                <Grid x:Name="ReplaceRowGrid" Grid.Row="1" ColumnDefinitions="68,310,*" Margin="0,7,0,0">
+                    <TextBlock Grid.Column="0" Text="Replace:" VerticalAlignment="Center" Foreground="#94A3B8" FontWeight="SemiBold" />
+                    <TextBox x:Name="ReplaceInputBox"
+                             Grid.Column="1"
+                             Classes="dark"
+                             TextChanged="SearchInputs_Changed"
+                             KeyDown="ReplaceInputBox_KeyDown" />
+
+                    <WrapPanel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <Button x:Name="BtnReplaceOne"
+                                Classes="toolbar"
+                                Content="Replace &amp; Next"
+                                Click="ReplaceNext_Click" />
+                        <Button x:Name="BtnReplaceAll"
+                                Classes="accent"
+                                Content="Replace All in File"
+                                Click="ReplaceAll_Click" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Margin="12,0,0,0"
+                                   FontSize="12"
+                                   Foreground="#94A3B8"
+                                   Text="Tip: In Regex mode, use ($1, $2, ${name}) in Replace." />
+                    </WrapPanel>
+                </Grid>
+
+                <TextBlock x:Name="SearchFeedbackText"
+                           Grid.Row="2"
+                           Margin="68,6,0,0"
+                           FontSize="12"
+                           Foreground="#38BDF8"
+                           TextTrimming="CharacterEllipsis"
+                           IsVisible="False" />
+            </Grid>
+        </Border>
+
+        <!-- 4. ACTIVE CELL INSPECTOR / FORMULA BAR -->
+        <Border Grid.Row="3" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="10,5">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Grid.Column="0"
+                        Background="#1E293B"
+                        BorderBrush="#334155"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="10,4"
+                        MinWidth="150"
+                        Margin="0,0,8,0">
+                    <TextBlock x:Name="CellAddressBadge"
+                               Text="R1 · A"
+                               Foreground="#38BDF8"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                </Border>
+
+                <TextBox x:Name="FormulaTextBox"
+                         Grid.Column="1"
+                         Classes="dark"
+                         KeyDown="FormulaTextBox_KeyDown" />
+
+                <Button Grid.Column="2"
+                        Classes="toolbar"
+                        Content="Apply"
+                        Margin="8,0,0,0"
+                        Click="ApplyFormulaBar_Click" />
+            </Grid>
+        </Border>
+
+        <!-- 5. CENTER VIRTUALIZED CSV GRID + SEARCH RESULTS DRAWER -->
+        <Grid x:Name="CenterSplitGrid" Grid.Row="4" RowDefinitions="*,0,0">
+            <controls:VirtualizedCsvGrid x:Name="CsvGrid" Grid.Row="0">
+                <controls:VirtualizedCsvGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Edit Cell (F2)" Click="EditActiveCell_Click" />
+                        <Separator />
+                        <MenuItem Header="Copy (⌘C)" Click="Copy_Click" />
+                        <MenuItem Header="Paste (⌘V)" Click="Paste_Click" />
+                        <MenuItem Header="Clear Selected Cells" Click="ClearCells_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Row Above" Click="InsertRowAbove_Click" />
+                        <MenuItem Header="Insert Row Below" Click="InsertRowBelow_Click" />
+                        <MenuItem Header="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Column Left" Click="InsertColumnLeft_Click" />
+                        <MenuItem Header="Insert Column Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Rename Column..." Click="RenameColumn_Click" />
+                        <MenuItem Header="Delete Column" Click="DeleteColumn_Click" />
+                    </ContextMenu>
+                </controls:VirtualizedCsvGrid.ContextMenu>
+            </controls:VirtualizedCsvGrid>
+
+            <GridSplitter x:Name="ResultsSplitter"
+                          Grid.Row="1"
+                          Height="5"
+                          Background="#263449"
+                          IsVisible="False" />
+
+            <Border x:Name="ResultsDrawer"
+                    Grid.Row="2"
+                    Background="#11192C"
+                    BorderBrush="#334155"
+                    BorderThickness="0,1,0,0"
+                    IsVisible="False">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Grid.Row="0" Background="#17223B" Padding="10,5">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Classes="toolbar"
+                                    Content="Close Results"
+                                    Padding="8,2"
+                                    Click="CloseResultsDrawer_Click" />
+                            <TextBlock x:Name="ResultsDrawerHeader"
+                                       Text="Search Results"
+                                       Foreground="#38BDF8"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <ListBox x:Name="SearchResultsList"
+                             Grid.Row="1"
+                             Background="#0B1120"
+                             Foreground="#E2E8F0"
+                             BorderThickness="0"
+                             FontSize="12.5"
+                             SelectionChanged="SearchResultsList_SelectionChanged" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 6. BOTTOM STATUS BAR -->
+        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="12,5">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusRowsText" Text="Rows: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
+                    <TextBlock Text="|" Foreground="#334155" />
+                    <TextBlock x:Name="StatusColsText" Text="Cols: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
+                    <TextBlock Text="|" Foreground="#334155" />
+                    <TextBlock x:Name="StatusEncodingText" Text="UTF-8" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
+                    <TextBlock Text="|" Foreground="#334155" />
+                    <TextBlock x:Name="StatusFileSizeText" Text="New File" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
+                    <TextBlock Text="|" Foreground="#334155" />
+                    <TextBlock x:Name="StatusMemoryText" Text="RAM: -- MB" Foreground="#38BDF8" FontSize="12" Margin="12,0,0,0" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusMessageText"
+                               Text="Ready — Drop any multi-GB CSV/TSV file or press ⌘O"
+                               Foreground="#94A3B8"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                    <ProgressBar x:Name="StatusProgressBar"
+                                 Width="150"
+                                 Height="8"
+                                 Margin="12,0,6,0"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 IsVisible="False" />
+                    <Button x:Name="BtnCancelOperation"
+                            Classes="toolbar"
+                            Content="Cancel"
+                            Padding="8,2"
+                            FontSize="11.5"
+                            IsVisible="False"
+                            Click="CancelOperation_Click" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

@@ -1,8 +1,16 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace VelocityCsv.Core;
+
+public enum UpdatePlatformTarget
+{
+    WindowsX64,
+    MacOsArm64,
+    MacOsX64
+}
 
 public sealed record ReleaseUpdateInfo(
     string TagName,
@@ -22,7 +30,8 @@ public readonly record struct UpdateCheckResult(
     string? ErrorMessage);
 
 /// <summary>
-/// Checks GitHub Releases for newer versions of VelocityCSV and downloads verified update payloads.
+/// Checks GitHub Releases for newer versions of VelocityCSV and downloads verified update payloads
+/// for Windows (.exe) and macOS (.app.zip).
 /// </summary>
 public static class AppUpdateChecker
 {
@@ -39,15 +48,29 @@ public static class AppUpdateChecker
         {
             Timeout = TimeSpan.FromSeconds(20)
         };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("VelocityCsv", "1.0"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("VelocityCsv", "1.3"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
 
+    public static UpdatePlatformTarget DetectCurrentPlatform()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            return RuntimeInformation.OSArchitecture == Architecture.Arm64
+                ? UpdatePlatformTarget.MacOsArm64
+                : UpdatePlatformTarget.MacOsX64;
+        }
+
+        return UpdatePlatformTarget.WindowsX64;
+    }
+
     public static async Task<UpdateCheckResult> CheckForUpdatesAsync(
         Version currentVersion,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        UpdatePlatformTarget? overridePlatform = null)
     {
+        UpdatePlatformTarget platform = overridePlatform ?? DetectCurrentPlatform();
         try
         {
             using HttpResponseMessage resp = await SharedHttp.GetAsync(LatestReleaseApiUrl, ct).ConfigureAwait(false);
@@ -61,7 +84,7 @@ public static class AppUpdateChecker
             }
 
             string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!TryParseGitHubReleaseJson(json, out ReleaseUpdateInfo? release, out string? parseError) || release == null)
+            if (!TryParseGitHubReleaseJson(json, out ReleaseUpdateInfo? release, out string? parseError, platform) || release == null)
             {
                 return new UpdateCheckResult(false, currentVersion, null, parseError ?? "Could not parse release metadata.");
             }
@@ -82,10 +105,12 @@ public static class AppUpdateChecker
     public static bool TryParseGitHubReleaseJson(
         string json,
         out ReleaseUpdateInfo? info,
-        out string? error)
+        out string? error,
+        UpdatePlatformTarget? targetPlatform = null)
     {
         info = null;
         error = null;
+        UpdatePlatformTarget platform = targetPlatform ?? DetectCurrentPlatform();
 
         try
         {
@@ -122,7 +147,7 @@ public static class AppUpdateChecker
             string? bestAssetUrl = null;
             string? bestAssetName = null;
             long bestAssetSize = 0;
-            int bestPriority = -1;
+            int bestPriority = 0;
 
             if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
             {
@@ -132,16 +157,12 @@ public static class AppUpdateChecker
                     string downloadUrl = asset.TryGetProperty("browser_download_url", out var du) ? (du.GetString() ?? "") : "";
                     long size = asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out long s) ? s : 0;
 
-                    if (string.IsNullOrEmpty(downloadUrl) || !assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrEmpty(downloadUrl))
                     {
                         continue;
                     }
 
-                    // Prefer VelocityCsv.exe directly (exact portable/app binary), then VelocityCsv-Setup.exe (same binary), then any .exe
-                    int priority = assetName.Equals("VelocityCsv.exe", StringComparison.OrdinalIgnoreCase) ? 3
-                        : assetName.Equals("VelocityCsv-Setup.exe", StringComparison.OrdinalIgnoreCase) ? 2
-                        : 1;
-
+                    int priority = ScoreAssetForPlatform(assetName, platform);
                     if (priority > bestPriority)
                     {
                         bestPriority = priority;
@@ -171,6 +192,35 @@ public static class AppUpdateChecker
         }
     }
 
+    private static int ScoreAssetForPlatform(string assetName, UpdatePlatformTarget platform)
+    {
+        switch (platform)
+        {
+            case UpdatePlatformTarget.WindowsX64:
+                if (!assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return 0;
+                if (assetName.Equals("VelocityCsv.exe", StringComparison.OrdinalIgnoreCase)) return 3;
+                if (assetName.Equals("VelocityCsv-Setup.exe", StringComparison.OrdinalIgnoreCase)) return 2;
+                return 1;
+
+            case UpdatePlatformTarget.MacOsArm64:
+                if (assetName.Equals("VelocityCSV-macOS-arm64.app.zip", StringComparison.OrdinalIgnoreCase)) return 4;
+                if (assetName.Contains("macOS", StringComparison.OrdinalIgnoreCase) &&
+                    assetName.Contains("arm64", StringComparison.OrdinalIgnoreCase) &&
+                    assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return 3;
+                return 0;
+
+            case UpdatePlatformTarget.MacOsX64:
+                if (assetName.Equals("VelocityCSV-macOS-x64.app.zip", StringComparison.OrdinalIgnoreCase)) return 4;
+                if (assetName.Contains("macOS", StringComparison.OrdinalIgnoreCase) &&
+                    assetName.Contains("x64", StringComparison.OrdinalIgnoreCase) &&
+                    assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return 3;
+                return 0;
+
+            default:
+                return 0;
+        }
+    }
+
     public static bool TryParseTagVersion(string tag, out Version? version)
     {
         version = null;
@@ -185,14 +235,12 @@ public static class AppUpdateChecker
             cleaned = cleaned[1..];
         }
 
-        // Strip pre-release suffix like -beta1 if present
         int dashIdx = cleaned.IndexOf('-');
         if (dashIdx > 0)
         {
             cleaned = cleaned[..dashIdx];
         }
 
-        // Normalize single number like "2" to "2.0"
         if (!cleaned.Contains('.'))
         {
             cleaned += ".0";
@@ -220,18 +268,19 @@ public static class AppUpdateChecker
         => NormalizeVersion(candidate) > NormalizeVersion(current);
 
     /// <summary>
-    /// Downloads the update executable to destinationPath with live progress and verifies
-    /// both expected byte length and the Windows PE ("MZ") executable header.
+    /// Downloads the update payload to destinationPath with live progress and verifies
+    /// expected byte length plus magic signature ("MZ" for Windows .exe, "PK" for macOS .zip).
     /// </summary>
     public static async Task DownloadUpdatePayloadAsync(
         string downloadUrl,
         long expectedBytes,
         string destinationPath,
         IProgress<(long BytesReceived, long TotalBytes)>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool expectZipArchive = false)
     {
         using var downloadClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        downloadClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("VelocityCsv", "1.0"));
+        downloadClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("VelocityCsv", "1.3"));
 
         using HttpResponseMessage resp = await downloadClient
             .GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct)
@@ -267,14 +316,23 @@ public static class AppUpdateChecker
                 }
             }
 
-            // Verify Windows PE "MZ" magic bytes so a captive-portal HTML page or corrupt stream is rejected
             byte[] magic = new byte[2];
             await using (var checkFs = new FileStream(partPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 int n = await checkFs.ReadAsync(magic, ct).ConfigureAwait(false);
-                if (n < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+                if (expectZipArchive)
                 {
-                    throw new InvalidDataException("Downloaded file is not a valid Windows executable (missing MZ header).");
+                    if (n < 2 || magic[0] != (byte)'P' || magic[1] != (byte)'K')
+                    {
+                        throw new InvalidDataException("Downloaded file is not a valid ZIP archive (missing PK header).");
+                    }
+                }
+                else
+                {
+                    if (n < 2 || magic[0] != (byte)'M' || magic[1] != (byte)'Z')
+                    {
+                        throw new InvalidDataException("Downloaded file is not a valid Windows executable (missing MZ header).");
+                    }
                 }
             }
 

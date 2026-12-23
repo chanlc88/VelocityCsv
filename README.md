@@ -4,37 +4,46 @@
 
 # VelocityCSV
 
-A high-performance, 100% self-contained 64-bit Windows CSV/TSV editor engineered for **multi-gigabyte (10 GB+, 100M+ row)** files with zero external runtime dependencies.
+A high-performance, 100% self-contained 64-bit **Windows & macOS** CSV/TSV editor engineered for **multi-gigabyte (10 GB+, 100M+ row)** files with zero external runtime dependencies.
 
-## Distribution Artifacts (`dist/`)
+## Downloads ([GitHub Releases](https://github.com/chanlc88/VelocityCsv/releases))
 
-- **`dist\installer\VelocityCsv-Setup.exe`** — Standalone Windows GUI installer (requires no `.NET` runtime, no WebView2, and no Administrator elevation). Installs to `%LOCALAPPDATA%\Programs\VelocityCsv`, creates Desktop & Start Menu shortcuts, registers `"Edit with VelocityCSV"` in Windows Explorer for `.csv`/`.tsv` files, and adds an uninstaller entry to **Windows Settings → Installed Apps**.
-  - Supports silent install (`VelocityCsv-Setup.exe --silent`) and silent uninstall (`Uninstall-VelocityCsv.exe --uninstall --silent`).
-- **`dist\portable\VelocityCsv.exe`** — Single-file portable Windows executable. Copy to any 64-bit Windows 10/11 PC and run directly.
+### Windows (Windows 10 / 11 x64)
+- **`VelocityCsv-Setup.exe`** — Standalone Windows GUI installer (requires no `.NET` runtime, no WebView2, and no Administrator elevation). Installs to `%LOCALAPPDATA%\Programs\VelocityCsv`, creates Desktop & Start Menu shortcuts, registers `"Edit with VelocityCSV"` in Windows Explorer for `.csv`/`.tsv` files, and registers an uninstaller in **Windows Settings → Installed Apps**.
+- **`VelocityCsv.exe`** — Single-file portable Windows executable.
+
+### macOS (Apple Silicon `M1`–`M4` & Intel)
+- **`VelocityCSV-macOS-arm64.dmg`** — Self-contained Apple Silicon macOS disk image. Open and drag **VelocityCSV** into **Applications**.
+- **`VelocityCSV-macOS-x64.dmg`** — Self-contained Intel macOS disk image.
+- *(Team Gatekeeper tip: On first launch after downloading a `.dmg` from a browser, Right-Click `VelocityCSV.app` → **Open** or run `xattr -cr /Applications/VelocityCSV.app` once. Future updates installed via **Help → Check for Updates...** use the `.app.zip` bundle and bypass browser quarantine automatically.)*
+
+## Repository Structure
+
+```text
+VelocityCsv/
+├── src/
+│   ├── VelocityCsv.Core/       # Shared cross-platform engine (mmap, SIMD row index, piece-table, multi-core Regex, updater)
+│   ├── VelocityCsv.App/        # Native Windows desktop app & built-in installer (WPF, win-x64)
+│   └── VelocityCsv.Mac/        # Native macOS desktop app & .app bundle self-updater (Avalonia UI, osx-arm64 & osx-x64)
+├── tests/
+│   └── VelocityCsv.Tests/      # Cross-platform unit test & 1.5M-row benchmark suite
+├── scripts/
+│   └── package-macos.sh        # Builds Retina .icns, VelocityCSV.app, ad-hoc signature, .app.zip, and .dmg
+├── build-release.ps1           # Windows automated test + single-file publish script
+└── .github/workflows/
+    └── release.yml             # Parallel Windows + macOS CI build & unified GitHub Release publisher
+```
 
 ## Architecture Highlights
 
 1. **64-Bit Memory-Mapped I/O (`MappedFileSource`)**
-   - Maps multi-GB files directly via Win32 `CreateFileMapping` / `MemoryMappedFile` using raw 64-bit pointer windowing (`byte*` + chunked `ReadOnlySpan<byte>`), avoiding .NET's 2 GB `Span<T>` index limit and avoiding loading the file into RAM.
+   - Maps multi-GB files directly via Win32 `CreateFileMapping` on Windows and POSIX `mmap()` on macOS using raw 64-bit pointer windowing (`byte*` + chunked `ReadOnlySpan<byte>`), avoiding 2 GB `Span<T>` limits and avoiding loading the file into RAM.
 2. **SIMD Sparse Row-Offset Index (`SparseRowIndex`)**
-   - Scans raw bytes with hardware AVX2/SIMD `SearchValues<byte>` (`\n` and `"`) while respecting RFC 4180 quoted multiline fields and recovering safely from malformed unclosed quotes.
+   - Scans raw bytes with hardware SIMD `SearchValues<byte>` (AVX2 on x64, ARM64 NEON on Apple Silicon) while respecting RFC 4180 quoted multiline fields.
    - Records one 64-bit byte offset every 256 rows (~3.1 MB RAM per 100 million rows) with a 16-block LRU cache for `O(1)` viewport rendering.
-   - Indexes the first 12 MB synchronously for instant `< 25 ms` viewport rendering while streaming the rest of a multi-GB file in the background.
-3. **Row Piece-Table & Sparse Cell Overlay (`CsvDocument`)**
-   - Row insertions and deletions split lightweight `[PhysicalStart, Count]` segments in microseconds without rewriting data.
-   - Column insertions/deletions remap column descriptors in `O(1)` metadata time.
-   - Full multi-step **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y`).
-   - **Block-Copy Atomic Save**: Untouched physical row spans are copied byte-for-byte directly from the memory map to a temporary file at raw SSD write speed before atomically replacing the target file.
+3. **Row Piece-Table & Wire-Speed Block-Copy Save (`CsvDocument`)**
+   - Instant `O(log N)` row insert/delete, `O(1)` column insert/delete/rename, multi-level Undo/Redo, and atomic block-copy saving.
 4. **Zero-Allocation Multi-Core Search & Regex Replace (`CsvSearchEngine`)**
-   - Decodes unmodified rows into thread-local `ArrayPool<char>` buffers and matches directly against `ReadOnlySpan<char>` across all CPU cores (`Parallel.For`), avoiding heap string allocations on non-matching cells.
-   - Supports **Plain Text** and **.NET Regular Expressions** (`NonBacktracking` linear-time engine with automatic fallback for lookarounds/backreferences), capture group replacements (`$1`, `$2`, `${name}`), case sensitivity, whole-cell matching, column-scoped search/replace, and live active-cell preview.
-   - Up to 500,000 cell replacements are stored in the instant undoable overlay; larger multi-million-row replacements automatically stream to a temporary disk swap backing file so memory usage stays strictly bounded.
-5. **Custom Direct2D/WPF 64-Bit Virtualized Grid (`VirtualizedCsvGrid`)**
-   - Custom `FrameworkElement` rendering only visible cells per frame via `DrawingContext` with `double`-range scrolling (`0 .. DataRowCount`), inline editing (`F2` / `Enter` / direct typing / `Alt+Enter` multiline), formula inspector bar, Excel-compatible TSV/CSV clipboard `Ctrl+C` / `Ctrl+V`, and drag-to-resize / double-click auto-fit columns.
-
-## Building From Source
-
-```powershell
-# Run automated tests + 1.5M-row benchmark and produce self-contained single-file executables:
-.\build-release.ps1
-```
+   - Matches directly against `ReadOnlySpan<char>` across all CPU cores with `.NET` Regex support, capture-group replacements (`$1`, `$2`, `${name}`), column scoping, live preview, and automatic disk-swap streaming for multi-million-cell edits.
+5. **Built-in Cross-Platform Auto-Updater (`AppUpdateChecker`)**
+   - Checks GitHub Releases automatically, selects the matching OS & CPU architecture payload (`VelocityCsv.exe`, `VelocityCSV-macOS-arm64.app.zip`, or `VelocityCSV-macOS-x64.app.zip`), verifies payload size & header signature, and upgrades in place.
