@@ -1,0 +1,20 @@
+# Build outputs
+bin/
+obj/
+dist/
+out/
+publish/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# VelocityCSV temporary & swap files
+*.velocity.tmp
+.velocity_swap_*.csv
+*.tmp
