@@ -74,11 +74,34 @@ public sealed class SparseRowIndex
     /// Synchronously indexes up to initialMaxBytes (e.g. 8 MB) for instant startup (<5 ms),
     /// returning true if the entire file was indexed, or false if remaining bytes need background indexing.
     /// </summary>
+    private bool IsDialectUtf16 => _dialect.Encoding.CodePage is 1200 or 1201;
+    private bool IsDialectUtf16Be => _dialect.Encoding.CodePage == 1201;
+
+    private int EffectiveBomLength
+    {
+        get
+        {
+            if (_source.ByteLength >= 3 && _dialect.Encoding.CodePage == 65001)
+            {
+                var h3 = _source.GetSpan(0, 3);
+                if (h3[0] == 0xEF && h3[1] == 0xBB && h3[2] == 0xBF) return 3;
+            }
+            if (_source.ByteLength >= 2)
+            {
+                var h2 = _source.GetSpan(0, 2);
+                if (_dialect.Encoding.CodePage == 1200 && h2[0] == 0xFF && h2[1] == 0xFE) return 2;
+                if (_dialect.Encoding.CodePage == 1201 && h2[0] == 0xFE && h2[1] == 0xFF) return 2;
+            }
+            return 0;
+        }
+    }
+
     public bool IndexInitial(
         long initialMaxBytes = 8 * 1024 * 1024,
         Action<long>? onRowsBatchAdded = null)
     {
-        if (_source.ByteLength <= _source.BomLength)
+        int bomLen = EffectiveBomLength;
+        if (_source.ByteLength <= bomLen)
         {
             lock (_sync)
             {
@@ -89,13 +112,13 @@ public sealed class SparseRowIndex
             return true;
         }
 
-        if (_source.IsUtf16)
+        if (IsDialectUtf16)
         {
-            IndexAllUtf16(onRowsBatchAdded, progress: null, CancellationToken.None);
+            IndexAllUtf16(bomLen, onRowsBatchAdded, progress: null, CancellationToken.None);
             return true;
         }
 
-        long startOffset = _source.BomLength;
+        long startOffset = bomLen;
         lock (_sync)
         {
             _checkpoints[0] = startOffset;
@@ -339,12 +362,13 @@ public sealed class SparseRowIndex
     }
 
     private void IndexAllUtf16(
+        int bomLength,
         Action<long>? onRowsBatchAdded,
         IProgress<IndexingProgress>? progress,
         CancellationToken ct)
     {
-        bool bigEndian = _source.IsUtf16Be;
-        long pos = _source.BomLength;
+        bool bigEndian = IsDialectUtf16Be;
+        long pos = bomLength;
         long fileLen = _source.ByteLength;
         char quote = _dialect.Quote;
         char delim = _dialect.Delimiter;
@@ -529,7 +553,7 @@ public sealed class SparseRowIndex
         }
 
         long fileLen = _source.ByteLength;
-        if (_source.IsUtf16)
+        if (IsDialectUtf16)
         {
             return DecodeBlockOffsetsUtf16(startOffset, targetRows, offsets);
         }
@@ -649,7 +673,7 @@ public sealed class SparseRowIndex
 
     private int DecodeBlockOffsetsUtf16(long startOffset, int targetRows, Span<long> offsets)
     {
-        bool bigEndian = _source.IsUtf16Be;
+        bool bigEndian = IsDialectUtf16Be;
         long fileLen = _source.ByteLength;
         char quote = _dialect.Quote;
         char delim = _dialect.Delimiter;

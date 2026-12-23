@@ -22,6 +22,9 @@ public static class Program
             await RunTest("Sparse Row Index Checkpoints, Piece-Table Edits & Undo/Redo", () => TestPieceTableAndUndoRedo(tempDir));
             await RunTest("Plain Text & Regex Search/Replace (Capture Groups, Lookahead, Scope)", () => TestSearchAndRegexReplace(tempDir));
             await RunTest("Atomic In-Place Streaming Save & EOF Boundary Safety", () => TestAtomicStreamingSave(tempDir));
+            await RunTest("Heuristic Encoding Detection (Windows-1252, BOM-less UTF-16) & Conversion", () => TestEncodingDetectionAndConversion(tempDir));
+            await RunTest("Column Drag-Reorder & Multi-Step Undo/Redo History Stack Jumps", () => TestColumnReorderAndHistoryStack(tempDir));
+            await RunTest("Multi-Column Filtering & Multi-Column Numeric/Date/Text Sorting", () => TestFilteringAndMultiColumnSort(tempDir));
             await RunTest("GitHub Release Update Version & Asset JSON Parser", TestAppUpdateChecker);
             await RunTest("1,500,000-Row Stress Test & Multi-Core Regex Benchmark", () => TestLargeFileBenchmark(tempDir));
         }
@@ -254,6 +257,159 @@ public static class Program
             AssertEqual("gamma", reopened.GetCell(2, 1), "Row 2");
             AssertEqual("delta", reopened.GetCell(3, 1), "Row 3");
         }
+    }
+
+    private static async Task TestEncodingDetectionAndConversion(string dir)
+    {
+        CsvEncodingService.EnsureCodePagesRegistered();
+
+        // 1. BOM-less Windows-1252 file containing Euro (0x80) and accented Latin chars
+        string win1252Path = Path.Combine(dir, "western_ansi.csv");
+        Encoding cp1252 = Encoding.GetEncoding(1252);
+        await File.WriteAllBytesAsync(
+            win1252Path,
+            cp1252.GetBytes("item,city,price\r\nCafé Roast,München,€49.95\r\nCrème Brûlée,Zürich,€18.50\r\n"));
+
+        using (var doc = CsvDocument.Open(win1252Path))
+        {
+            AssertEqual(1252, doc.Dialect.Encoding.CodePage, "Auto-detected Windows-1252");
+            AssertEqual("Café Roast", doc.GetCell(0, 0), "Decoded Café");
+            AssertEqual("München", doc.GetCell(0, 1), "Decoded München");
+            AssertEqual("€49.95", doc.GetCell(0, 2), "Decoded Windows-1252 Euro 0x80");
+
+            // Queue conversion to UTF-8 with BOM (undoable!)
+            CsvEncodingOption utf8Bom = CsvEncodingService.SupportedEncodings.First(e => e.Id == "utf-8-bom");
+            doc.SetSaveEncoding(utf8Bom);
+            AssertTrue(doc.IsDirty, "Dirty after SetSaveEncoding");
+            AssertTrue(doc.HasPendingEncodingConversion, "HasPendingEncodingConversion");
+
+            // Source bytes on disk are STILL Windows-1252 before Save — verify cells still read cleanly!
+            AssertEqual("Crème Brûlée", doc.GetCell(1, 0), "Still decodes CP1252 before save");
+
+            // Test Undo/Redo of encoding change
+            doc.Undo();
+            AssertTrue(!doc.HasPendingEncodingConversion, "Undo encoding conversion");
+            doc.Redo();
+            AssertTrue(doc.HasPendingEncodingConversion, "Redo encoding conversion");
+
+            await doc.SaveAsync(win1252Path);
+            AssertEqual(65001, doc.Dialect.Encoding.CodePage, "Now UTF-8 after save");
+            AssertTrue(doc.Dialect.EmitBom, "UTF-8 BOM flag active");
+        }
+
+        byte[] savedBytes = await File.ReadAllBytesAsync(win1252Path);
+        AssertTrue(savedBytes.Length > 3 && savedBytes[0] == 0xEF && savedBytes[1] == 0xBB && savedBytes[2] == 0xBF, "UTF-8 BOM written on disk");
+        using (var reopened = CsvDocument.Open(win1252Path))
+        {
+            AssertEqual(65001, reopened.Dialect.Encoding.CodePage, "Reopened UTF-8");
+            AssertEqual("€49.95", reopened.GetCell(0, 2), "Euro preserved across encoding conversion");
+        }
+
+        // 2. BOM-less UTF-16 LE detection via null-byte stride
+        string bomlessU16Path = Path.Combine(dir, "bomless_u16le.csv");
+        var u16NoBom = new UnicodeEncoding(bigEndian: false, byteOrderMark: false);
+        await File.WriteAllBytesAsync(bomlessU16Path, u16NoBom.GetBytes("col1,col2,col3\r\nalpha,beta,gamma\r\n100,200,300\r\n"));
+        using (var u16Doc = CsvDocument.Open(bomlessU16Path))
+        {
+            AssertEqual(1200, u16Doc.Dialect.Encoding.CodePage, "Auto-detected BOM-less UTF-16 LE");
+            AssertEqual("beta", u16Doc.GetCell(0, 1), "Decoded BOM-less UTF-16 LE cell");
+        }
+    }
+
+    private static async Task TestColumnReorderAndHistoryStack(string dir)
+    {
+        string path = Path.Combine(dir, "reorder.csv");
+        await File.WriteAllTextAsync(path, "id,name,dept,salary\r\n1,Alice,Eng,150000\r\n2,Bob,Sales,95000\r\n");
+
+        using (var doc = CsvDocument.Open(path))
+        {
+            // Step 1: Edit Alice's salary (col 3)
+            doc.SetCell(0, 3, "165000");
+            // Step 2: Drag 'salary' (col 3) to col 1 -> [id, salary, name, dept]
+            doc.MoveColumn(3, 1);
+            // Step 3: Drag 'dept' (col 3) to col 0 -> [dept, id, salary, name]
+            doc.MoveColumn(3, 0);
+
+            AssertEqual("dept", doc.GetColumnHeader(0));
+            AssertEqual("id", doc.GetColumnHeader(1));
+            AssertEqual("salary", doc.GetColumnHeader(2));
+            AssertEqual("name", doc.GetColumnHeader(3));
+            AssertEqual("165000", doc.GetCell(0, 2), "Edited cell followed moved column");
+
+            // Verify Undo History Stack lists all 3 actions
+            IReadOnlyList<UndoHistoryItem> undoStack = doc.GetUndoHistory();
+            AssertEqual(3, undoStack.Count, "3 items on undo stack");
+
+            // Multi-step jump: undo 2 steps at once!
+            doc.UndoSteps(2);
+            AssertEqual("id", doc.GetColumnHeader(0));
+            AssertEqual("salary", doc.GetColumnHeader(3), "Back to original column layout");
+            AssertEqual("165000", doc.GetCell(0, 3), "Step 1 edit still active");
+            AssertEqual(2, doc.GetRedoHistory().Count, "2 items on redo stack");
+
+            // Multi-step jump forward: redo 2 steps at once!
+            doc.RedoSteps(2);
+            AssertEqual("dept", doc.GetColumnHeader(0));
+            AssertEqual("165000", doc.GetCell(0, 2));
+
+            // Save reordered columns to disk and verify persistence
+            await doc.SaveAsync(path);
+        }
+
+        using (var reopened = CsvDocument.Open(path))
+        {
+            AssertEqual("dept", reopened.GetColumnHeader(0));
+            AssertEqual("salary", reopened.GetColumnHeader(2));
+            AssertEqual("165000", reopened.GetCell(0, 2));
+            AssertEqual("Sales", reopened.GetCell(1, 0));
+        }
+    }
+
+    private static async Task TestFilteringAndMultiColumnSort(string dir)
+    {
+        string path = Path.Combine(dir, "sort_filter.csv");
+        string csv =
+            "emp_id,dept,salary,hire_date,status\r\n" +
+            "E1,Eng,95000,2026-05-10,ACTIVE\r\n" +
+            "E2,Sales,120000,2025-01-15,ACTIVE\r\n" +
+            "E3,Eng,140000,2026-02-01,ACTIVE\r\n" +
+            "E4,Eng,140000,2024-11-20,ACTIVE\r\n" +
+            "E5,Eng,80000,2026-08-01,INACTIVE\r\n" +
+            "E6,Sales,25000,2026-03-12,ACTIVE\r\n" +
+            "E7,Eng,,2026-01-01,ACTIVE\r\n";
+
+        await File.WriteAllTextAsync(path, csv);
+
+        using var doc = CsvDocument.Open(path);
+        var view = new CsvDataView(doc);
+
+        // 1. Filter: status = ACTIVE and salary >= 25000 (excludes E5 INACTIVE and E7 empty salary)
+        view.SetColumnFilter(4, "=ACTIVE");
+        view.SetColumnFilter(2, ">= 25000");
+
+        // 2. Multi-Column Sort:
+        //    Level 1: dept Ascending (Eng before Sales)
+        //    Level 2: salary Descending (Numeric: 140000 before 95000; 120000 before 25000!)
+        //    Level 3: hire_date Ascending (Chronological: 2024-11-20 before 2026-02-01 on E4 vs E3 salary tie!)
+        view.SetSortCriteria(
+        [
+            new SortCriterion(1, SortDirection.Ascending),
+            new SortCriterion(2, SortDirection.Descending),
+            new SortCriterion(3, SortDirection.Ascending)
+        ]);
+
+        await view.RebuildAsync();
+
+        AssertEqual(5L, view.ViewRowCount, "5 active rows with salary >= 25000");
+        AssertEqual("E4", view.GetCell(0, 0), "1st: Eng, 140k, earlier 2024 hire_date");
+        AssertEqual("E3", view.GetCell(1, 0), "2nd: Eng, 140k, later 2026 hire_date");
+        AssertEqual("E1", view.GetCell(2, 0), "3rd: Eng, 95k");
+        AssertEqual("E2", view.GetCell(3, 0), "4th: Sales, 120k (numeric > 25k)");
+        AssertEqual("E6", view.GetCell(4, 0), "5th: Sales, 25k");
+
+        // Edit through projected view row 0 (E4 -> underlying DataRow 3) and verify underlying document updated!
+        view.SetCell(0, 2, "145000");
+        AssertEqual("145000", doc.GetCell(3, 2), "Projected view edit wrote to exact underlying DataRow 3 (E4)");
     }
 
     private static Task TestAppUpdateChecker()

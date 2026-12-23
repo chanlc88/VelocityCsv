@@ -135,29 +135,16 @@ public sealed unsafe class MappedFileSource : IDisposable
 
     private (Encoding encoding, int bomLength) DetectEncoding()
     {
-        if (ByteLength >= 3)
+        CsvEncodingService.EnsureCodePagesRegistered();
+        if (ByteLength <= 0)
         {
-            var head = new ReadOnlySpan<byte>(_basePtr, 3);
-            if (head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF)
-            {
-                return (new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: false), 3);
-            }
+            return (new UTF8Encoding(false, false), 0);
         }
 
-        if (ByteLength >= 2)
-        {
-            var head2 = new ReadOnlySpan<byte>(_basePtr, 2);
-            if (head2[0] == 0xFF && head2[1] == 0xFE)
-            {
-                return (new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: false), 2);
-            }
-            if (head2[0] == 0xFE && head2[1] == 0xFF)
-            {
-                return (new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: false), 2);
-            }
-        }
-
-        return (new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false), 0);
+        int probeLen = (int)Math.Min(128 * 1024, ByteLength);
+        var sample = new ReadOnlySpan<byte>(_basePtr, probeLen);
+        var (enc, bomLen, _) = CsvEncodingService.DetectFromSample(sample);
+        return (enc, bomLen);
     }
 
     public void Dispose()

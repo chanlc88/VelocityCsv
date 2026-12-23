@@ -3,10 +3,10 @@
         xmlns:controls="clr-namespace:VelocityCsv.Mac.Controls"
         x:Class="VelocityCsv.Mac.MainWindow"
         Title="VelocityCSV"
-        Width="1320"
-        Height="840"
-        MinWidth="820"
-        MinHeight="520"
+        Width="1360"
+        Height="860"
+        MinWidth="860"
+        MinHeight="540"
         WindowStartupLocation="CenterScreen"
         Background="#0B1120"
         Foreground="#F1F5F9"
@@ -29,6 +29,7 @@
                         <Separator />
                         <MenuItem Header="Save   (⌘S)" Click="SaveFile_Click" />
                         <MenuItem Header="Save As...   (⇧⌘S)" Click="SaveFileAs_Click" />
+                        <MenuItem Header="Export Filtered / Sorted View As..." Click="ExportCurrentView_Click" />
                         <Separator />
                         <MenuItem Header="Generate Large Test CSV..." Click="GenerateTestCsv_Click" />
                         <Separator />
@@ -37,6 +38,7 @@
                     <MenuItem Header="_Edit">
                         <MenuItem x:Name="MenuUndo" Header="Undo   (⌘Z)" Click="Undo_Click" />
                         <MenuItem x:Name="MenuRedo" Header="Redo   (⇧⌘Z)" Click="Redo_Click" />
+                        <MenuItem Header="Undo / Redo History Stack...   (⇧⌘H)" Click="UndoHistory_Click" />
                         <Separator />
                         <MenuItem Header="Copy   (⌘C)" Click="Copy_Click" />
                         <MenuItem Header="Paste   (⌘V)" Click="Paste_Click" />
@@ -48,10 +50,23 @@
                         <Separator />
                         <MenuItem Header="Insert Column Left" Click="InsertColumnLeft_Click" />
                         <MenuItem Header="Insert Column Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Move Active Column Left" Click="MoveColumnLeft_Click" />
+                        <MenuItem Header="Move Active Column Right" Click="MoveColumnRight_Click" />
                         <MenuItem Header="Rename Active Column..." Click="RenameColumn_Click" />
                         <MenuItem Header="Delete Active Column" Click="DeleteColumn_Click" />
                         <Separator />
                         <MenuItem Header="Go To Row...   (⌘G)" Click="GoToRow_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Data">
+                        <MenuItem x:Name="MenuToggleFilterRow" Header="Show Column Filter Bar   (⇧⌘L)" Click="ToggleFilterBarMenu_Click" />
+                        <MenuItem Header="Clear All Column Filters" Click="ClearFilters_Click" />
+                        <Separator />
+                        <MenuItem Header="Multi-Column Sort..." Click="OpenMultiSort_Click" />
+                        <MenuItem Header="Sort Active Column Ascending (▲)" Click="SortActiveAsc_Click" />
+                        <MenuItem Header="Sort Active Column Descending (▼)" Click="SortActiveDesc_Click" />
+                        <MenuItem Header="Clear All Sorts" Click="ClearSorts_Click" />
+                        <Separator />
+                        <MenuItem Header="Reset All Filters &amp; Sorts" Click="ResetView_Click" />
                     </MenuItem>
                     <MenuItem Header="_Search">
                         <MenuItem Header="Find...   (⌘F)" Click="ShowFind_Click" />
@@ -63,6 +78,8 @@
                     </MenuItem>
                     <MenuItem Header="F_ormat">
                         <MenuItem x:Name="MenuHasHeader" Header="✓ First Row is Header" Click="ToggleHeaderRowMenu_Click" />
+                        <Separator />
+                        <MenuItem Header="Character Encoding (Detect / Change)..." Click="OpenEncodingDialog_Click" />
                         <Separator />
                         <MenuItem Header="Delimiter: Comma (,)" Tag="," Click="ChangeDelimiterMenu_Click" />
                         <MenuItem Header="Delimiter: Tab (\t)" Tag="&#x9;" Click="ChangeDelimiterMenu_Click" />
@@ -87,34 +104,49 @@
                 <Button Classes="toolbar" Content="Save" ToolTip.Tip="Save (⌘S)" Click="SaveFile_Click" />
                 <Button Classes="toolbar" Content="Save As" ToolTip.Tip="Save As (⇧⌘S)" Click="SaveFileAs_Click" />
 
-                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+                <Border Width="1" Height="20" Background="#2A3950" Margin="7,0" />
 
                 <Button x:Name="BtnUndo" Classes="toolbar" Content="↶ Undo" ToolTip.Tip="Undo (⌘Z)" Click="Undo_Click" IsEnabled="False" />
                 <Button x:Name="BtnRedo" Classes="toolbar" Content="↷ Redo" ToolTip.Tip="Redo (⇧⌘Z)" Click="Redo_Click" IsEnabled="False" />
+                <Button x:Name="BtnUndoHistory" Classes="toolbar" Content="▾ Stack" ToolTip.Tip="View Undo / Redo History Stack (⇧⌘H)" Click="UndoHistory_Click" />
 
-                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+                <Border Width="1" Height="20" Background="#2A3950" Margin="7,0" />
 
-                <Button Classes="toolbar" Content="+ Row" ToolTip.Tip="Insert Row Below Active Row" Click="InsertRowBelow_Click" />
-                <Button Classes="toolbar" Content="− Row" ToolTip.Tip="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
-                <Button Classes="toolbar" Content="+ Col" ToolTip.Tip="Insert Column Right" Click="InsertColumnRight_Click" />
-                <Button Classes="toolbar" Content="− Col" ToolTip.Tip="Delete Active Column" Click="DeleteColumn_Click" />
+                <ToggleButton x:Name="BtnFilterToggle"
+                              Classes="pill"
+                              Content="⧩ Filter"
+                              ToolTip.Tip="Show inline per-column filter strip (⇧⌘L). Supports text, &gt;100, &lt;=50, =exact, !exclude, /regex/"
+                              Click="FilterPill_Click" />
+                <Button Classes="toolbar"
+                        Content="⇅ Sort..."
+                        ToolTip.Tip="Configure Multi-Column Sort (or Click / Shift+Click column headers)"
+                        Click="OpenMultiSort_Click" />
+                <Button x:Name="BtnClearView"
+                        Classes="toolbar"
+                        Content="✕ Reset View"
+                        IsVisible="False"
+                        Click="ResetView_Click" />
 
-                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
+                <Border Width="1" Height="20" Background="#2A3950" Margin="7,0" />
 
-                <Button Classes="toolbar" Content="Go To Row..." ToolTip.Tip="Jump to Row Number (⌘G)" Click="GoToRow_Click" />
+                <Button Classes="toolbar" Content="+ Row" Click="InsertRowBelow_Click" />
+                <Button Classes="toolbar" Content="− Row" Click="DeleteSelectedRows_Click" />
+                <Button Classes="toolbar" Content="+ Col" Click="InsertColumnRight_Click" />
+                <Button Classes="toolbar" Content="− Col" Click="DeleteColumn_Click" />
+
+                <Border Width="1" Height="20" Background="#2A3950" Margin="7,0" />
+
                 <Button Classes="accent" Content="🔍 Find &amp; Replace" ToolTip.Tip="Search and Regex Replace (⌥⌘F)" Click="ShowReplace_Click" />
-
-                <Border Width="1" Height="20" Background="#2A3950" Margin="8,0" />
 
                 <ToggleButton x:Name="BtnHeaderToggle"
                               Classes="pill"
-                              Content="Header Row"
+                              Content="Header"
+                              Margin="6,0,0,0"
                               IsChecked="True"
-                              ToolTip.Tip="Treat first row in file as column headers"
                               Click="HeaderPill_Click" />
 
                 <ComboBox x:Name="DelimiterCombo"
-                          Width="136"
+                          Width="132"
                           Margin="6,0,0,0"
                           SelectedIndex="0"
                           SelectionChanged="DelimiterCombo_SelectionChanged">
@@ -156,7 +188,6 @@
                         <ToggleButton x:Name="ToggleRegex"
                                       Classes="pill"
                                       Content=".* Regex"
-                                      ToolTip.Tip="Use Regular Expression (supports $1, $2, ${name} capture groups in Replace)"
                                       Click="SearchOptionToggle_Click" />
                         <ToggleButton x:Name="ToggleMatchCase"
                                       Classes="pill"
@@ -264,12 +295,19 @@
                         <MenuItem Header="Paste (⌘V)" Click="Paste_Click" />
                         <MenuItem Header="Clear Selected Cells" Click="ClearCells_Click" />
                         <Separator />
+                        <MenuItem Header="Sort Column Ascending (▲)" Click="SortActiveAsc_Click" />
+                        <MenuItem Header="Sort Column Descending (▼)" Click="SortActiveDesc_Click" />
+                        <MenuItem Header="Filter This Column..." Click="FilterActiveColumn_Click" />
+                        <MenuItem Header="Multi-Column Sort..." Click="OpenMultiSort_Click" />
+                        <Separator />
                         <MenuItem Header="Insert Row Above" Click="InsertRowAbove_Click" />
                         <MenuItem Header="Insert Row Below" Click="InsertRowBelow_Click" />
                         <MenuItem Header="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
                         <Separator />
                         <MenuItem Header="Insert Column Left" Click="InsertColumnLeft_Click" />
                         <MenuItem Header="Insert Column Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Move Column Left" Click="MoveColumnLeft_Click" />
+                        <MenuItem Header="Move Column Right" Click="MoveColumnRight_Click" />
                         <MenuItem Header="Rename Column..." Click="RenameColumn_Click" />
                         <MenuItem Header="Delete Column" Click="DeleteColumn_Click" />
                     </ContextMenu>
@@ -316,23 +354,30 @@
         </Grid>
 
         <!-- 6. BOTTOM STATUS BAR -->
-        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="12,5">
+        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="12,4">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="StatusRowsText" Text="Rows: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusColsText" Text="Cols: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusEncodingText" Text="UTF-8" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusFileSizeText" Text="New File" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusMemoryText" Text="RAM: -- MB" Foreground="#38BDF8" FontSize="12" Margin="12,0,0,0" />
+                    <TextBlock x:Name="StatusRowsText" Text="Rows: 0" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusColsText" Text="Cols: 0" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <Button x:Name="BtnStatusEncoding"
+                            Classes="toolbar"
+                            Content="UTF-8"
+                            Padding="8,2"
+                            Margin="8,0"
+                            FontSize="11.5"
+                            ToolTip.Tip="Click to detect, reopen, or convert file character encoding"
+                            Click="OpenEncodingDialog_Click" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusFileSizeText" Text="New File" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusMemoryText" Text="RAM: -- MB" Foreground="#38BDF8" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="StatusMessageText"
-                               Text="Ready — Drop any multi-GB CSV/TSV file or press ⌘O"
+                               Text="Ready — Drag headers to reorder · Click/Shift+Click headers to sort"
                                Foreground="#94A3B8"
                                FontSize="12"
                                VerticalAlignment="Center" />

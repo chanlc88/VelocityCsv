@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VelocityCsv.App.Controls"
         Title="VelocityCSV"
-        Width="1320"
-        Height="840"
-        MinWidth="820"
-        MinHeight="520"
+        Width="1360"
+        Height="860"
+        MinWidth="860"
+        MinHeight="540"
         WindowStartupLocation="CenterScreen"
         Background="#0B1120"
         Foreground="#F1F5F9"
@@ -36,58 +36,75 @@
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" />
                 <Menu BorderThickness="0">
-            <MenuItem Header="_File">
-                <MenuItem Header="_New CSV" InputGestureText="Ctrl+N" Click="NewFile_Click" />
-                <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Click="OpenFile_Click" />
-                <Separator />
-                <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveFile_Click" />
-                <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S" Click="SaveFileAs_Click" />
-                <Separator />
-                <MenuItem Header="Generate Large _Test CSV..." Click="GenerateTestCsv_Click" />
-                <Separator />
-                <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="Exit_Click" />
-            </MenuItem>
-            <MenuItem Header="_Edit">
-                <MenuItem x:Name="MenuUndo" Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click" />
-                <MenuItem x:Name="MenuRedo" Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click" />
-                <Separator />
-                <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="Copy_Click" />
-                <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="Paste_Click" />
-                <MenuItem Header="Clear Selected Cells" InputGestureText="Del" Click="ClearCells_Click" />
-                <Separator />
-                <MenuItem Header="Insert Row _Above" Click="InsertRowAbove_Click" />
-                <MenuItem Header="Insert Row _Below" Click="InsertRowBelow_Click" />
-                <MenuItem Header="_Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
-                <Separator />
-                <MenuItem Header="Insert Column _Left" Click="InsertColumnLeft_Click" />
-                <MenuItem Header="Insert Column _Right" Click="InsertColumnRight_Click" />
-                <MenuItem Header="Re_name Active Column..." Click="RenameColumn_Click" />
-                <MenuItem Header="Delete Active Col_umn" Click="DeleteColumn_Click" />
-                <Separator />
-                <MenuItem Header="_Go To Row..." InputGestureText="Ctrl+G" Click="GoToRow_Click" />
-            </MenuItem>
-            <MenuItem Header="_Search">
-                <MenuItem Header="_Find..." InputGestureText="Ctrl+F" Click="ShowFind_Click" />
-                <MenuItem Header="Find &amp; _Replace..." InputGestureText="Ctrl+H" Click="ShowReplace_Click" />
-                <Separator />
-                <MenuItem Header="Find _Next" InputGestureText="F3" Click="FindNext_Click" />
-                <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="FindPrev_Click" />
-                <MenuItem Header="Find _All Matches" InputGestureText="Ctrl+Shift+F" Click="FindAll_Click" />
-            </MenuItem>
-            <MenuItem Header="F_ormat">
-                <MenuItem x:Name="MenuHasHeader" Header="First Row is _Header" IsCheckable="True" IsChecked="True" Click="ToggleHeaderRow_Click" />
-                <Separator />
-                <MenuItem Header="Delimiter: _Comma (,)" Tag="," Click="ChangeDelimiterMenu_Click" />
-                <MenuItem Header="Delimiter: _Tab (\t)" Tag="&#x9;" Click="ChangeDelimiterMenu_Click" />
-                <MenuItem Header="Delimiter: _Semicolon (;)" Tag=";" Click="ChangeDelimiterMenu_Click" />
-                <MenuItem Header="Delimiter: _Pipe (|)" Tag="|" Click="ChangeDelimiterMenu_Click" />
-            </MenuItem>
-            <MenuItem Header="_Help">
-                <MenuItem Header="_Check for Updates..." Click="CheckForUpdates_Click" />
-                <MenuItem Header="View _GitHub Repository" Click="OpenGitHubRepo_Click" />
-                <Separator />
-                <MenuItem Header="_About VelocityCSV" Click="About_Click" />
-            </MenuItem>
+                    <MenuItem Header="_File">
+                        <MenuItem Header="_New CSV" InputGestureText="Ctrl+N" Click="NewFile_Click" />
+                        <MenuItem Header="_Open..." InputGestureText="Ctrl+O" Click="OpenFile_Click" />
+                        <Separator />
+                        <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveFile_Click" />
+                        <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S" Click="SaveFileAs_Click" />
+                        <MenuItem Header="_Export Filtered / Sorted View As..." Click="ExportCurrentView_Click" />
+                        <Separator />
+                        <MenuItem Header="Generate Large _Test CSV..." Click="GenerateTestCsv_Click" />
+                        <Separator />
+                        <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="Exit_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Edit">
+                        <MenuItem x:Name="MenuUndo" Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click" />
+                        <MenuItem x:Name="MenuRedo" Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click" />
+                        <MenuItem Header="Undo / Redo _History Stack..." InputGestureText="Ctrl+Shift+H" Click="UndoHistory_Click" />
+                        <Separator />
+                        <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="Copy_Click" />
+                        <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="Paste_Click" />
+                        <MenuItem Header="Clear Selected Cells" InputGestureText="Del" Click="ClearCells_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Row _Above" Click="InsertRowAbove_Click" />
+                        <MenuItem Header="Insert Row _Below" Click="InsertRowBelow_Click" />
+                        <MenuItem Header="_Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
+                        <Separator />
+                        <MenuItem Header="Insert Column _Left" Click="InsertColumnLeft_Click" />
+                        <MenuItem Header="Insert Column _Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Move Active Column Left" Click="MoveColumnLeft_Click" />
+                        <MenuItem Header="Move Active Column Right" Click="MoveColumnRight_Click" />
+                        <MenuItem Header="Re_name Active Column..." Click="RenameColumn_Click" />
+                        <MenuItem Header="Delete Active Col_umn" Click="DeleteColumn_Click" />
+                        <Separator />
+                        <MenuItem Header="_Go To Row..." InputGestureText="Ctrl+G" Click="GoToRow_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Data">
+                        <MenuItem x:Name="MenuToggleFilterRow" Header="Show Column _Filter Bar" IsCheckable="True" InputGestureText="Ctrl+Shift+L" Click="ToggleFilterBarMenu_Click" />
+                        <MenuItem Header="Clear All Column Filters" Click="ClearFilters_Click" />
+                        <Separator />
+                        <MenuItem Header="_Multi-Column Sort..." Click="OpenMultiSort_Click" />
+                        <MenuItem Header="Sort Active Column _Ascending (▲)" Click="SortActiveAsc_Click" />
+                        <MenuItem Header="Sort Active Column _Descending (▼)" Click="SortActiveDesc_Click" />
+                        <MenuItem Header="_Clear All Sorts" Click="ClearSorts_Click" />
+                        <Separator />
+                        <MenuItem Header="Reset All Filters &amp; Sorts" Click="ResetView_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Search">
+                        <MenuItem Header="_Find..." InputGestureText="Ctrl+F" Click="ShowFind_Click" />
+                        <MenuItem Header="Find &amp; _Replace..." InputGestureText="Ctrl+H" Click="ShowReplace_Click" />
+                        <Separator />
+                        <MenuItem Header="Find _Next" InputGestureText="F3" Click="FindNext_Click" />
+                        <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="FindPrev_Click" />
+                        <MenuItem Header="Find _All Matches" InputGestureText="Ctrl+Shift+F" Click="FindAll_Click" />
+                    </MenuItem>
+                    <MenuItem Header="F_ormat">
+                        <MenuItem x:Name="MenuHasHeader" Header="First Row is _Header" IsCheckable="True" IsChecked="True" Click="ToggleHeaderRow_Click" />
+                        <Separator />
+                        <MenuItem Header="Character _Encoding (Detect / Change)..." Click="OpenEncodingDialog_Click" />
+                        <Separator />
+                        <MenuItem Header="Delimiter: _Comma (,)" Tag="," Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: _Tab (\t)" Tag="&#x9;" Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: _Semicolon (;)" Tag=";" Click="ChangeDelimiterMenu_Click" />
+                        <MenuItem Header="Delimiter: _Pipe (|)" Tag="|" Click="ChangeDelimiterMenu_Click" />
+                    </MenuItem>
+                    <MenuItem Header="_Help">
+                        <MenuItem Header="_Check for Updates..." Click="CheckForUpdates_Click" />
+                        <MenuItem Header="View _GitHub Repository" Click="OpenGitHubRepo_Click" />
+                        <Separator />
+                        <MenuItem Header="_About VelocityCSV" Click="About_Click" />
+                    </MenuItem>
                 </Menu>
             </DockPanel>
         </Border>
@@ -100,34 +117,51 @@
                 <Button x:Name="BtnSave" Style="{StaticResource ToolbarButtonStyle}" Content="Save" ToolTip="Save (Ctrl+S)" Click="SaveFile_Click" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Content="Save As" ToolTip="Save As (Ctrl+Shift+S)" Click="SaveFileAs_Click" />
 
-                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="8,0" />
+                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="7,0" />
 
                 <Button x:Name="BtnUndo" Style="{StaticResource ToolbarButtonStyle}" Content="↶ Undo" ToolTip="Undo (Ctrl+Z)" Click="Undo_Click" IsEnabled="False" />
-                <Button x:Name="BtnRedo" Style="{StaticResource ToolbarButtonStyle}" Content="↷ Redo" ToolTip="Redo (Ctrl+Y)" Click="Redo_Click" IsEnabled="False" />
+                <Button x:Name="BtnRedo" Style="{StaticResource ToolbarButtonStyle}" Content="↷ Redo" ToolTip="Redo (Ctrl+Y / Ctrl+Shift+Z)" Click="Redo_Click" IsEnabled="False" />
+                <Button x:Name="BtnUndoHistory" Style="{StaticResource ToolbarButtonStyle}" Content="▾ Stack" ToolTip="View Undo / Redo History Stack (Ctrl+Shift+H)" Click="UndoHistory_Click" />
 
-                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="8,0" />
+                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="7,0" />
+
+                <ToggleButton x:Name="BtnFilterToggle"
+                              Style="{StaticResource PillToggleStyle}"
+                              Content="⧩ Filter"
+                              ToolTip="Show inline per-column filter strip (Ctrl+Shift+L). Supports text, &gt;100, &lt;=50, =exact, !exclude, /regex/"
+                              Click="FilterPill_Click" />
+                <Button Style="{StaticResource ToolbarButtonStyle}"
+                        Content="⇅ Sort..."
+                        ToolTip="Configure Multi-Column Sort (or Click / Shift+Click column headers)"
+                        Click="OpenMultiSort_Click" />
+                <Button x:Name="BtnClearView"
+                        Style="{StaticResource ToolbarButtonStyle}"
+                        Content="✕ Reset View"
+                        Visibility="Collapsed"
+                        ToolTip="Clear all active filters and sorts"
+                        Click="ResetView_Click" />
+
+                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="7,0" />
 
                 <Button Style="{StaticResource ToolbarButtonStyle}" Content="+ Row" ToolTip="Insert Row Below Active Row" Click="InsertRowBelow_Click" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Content="− Row" ToolTip="Delete Selected Row(s)" Click="DeleteSelectedRows_Click" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Content="+ Col" ToolTip="Insert Column Right" Click="InsertColumnRight_Click" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Content="− Col" ToolTip="Delete Active Column" Click="DeleteColumn_Click" />
 
-                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="8,0" />
+                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="7,0" />
 
-                <Button Style="{StaticResource ToolbarButtonStyle}" Content="Go To Row..." ToolTip="Jump to Row Number (Ctrl+G)" Click="GoToRow_Click" />
                 <Button Style="{StaticResource AccentButtonStyle}" Content="🔍 Find &amp; Replace" ToolTip="Search and Regex Replace (Ctrl+H)" Click="ShowReplace_Click" />
-
-                <Rectangle Width="1" Height="20" Fill="#2A3950" Margin="8,0" />
 
                 <ToggleButton x:Name="BtnHeaderToggle"
                               Style="{StaticResource PillToggleStyle}"
-                              Content="Header Row"
+                              Content="Header"
+                              Margin="6,0,0,0"
                               IsChecked="True"
                               ToolTip="Treat first row in file as column headers"
                               Click="HeaderPill_Click" />
 
                 <ComboBox x:Name="DelimiterCombo"
-                          Width="126"
+                          Width="122"
                           Margin="6,0,0,0"
                           VerticalContentAlignment="Center"
                           SelectedIndex="0"
@@ -151,7 +185,7 @@
             </WrapPanel>
         </Border>
 
-        <!-- 3. FIND & REPLACE BAR (WITH REGEX & CAPTURE GROUP PREVIEW) -->
+        <!-- 3. FIND & REPLACE BAR -->
         <Border x:Name="FindReplacePanel"
                 Grid.Row="2"
                 Visibility="Collapsed"
@@ -166,7 +200,6 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Row 0: Find input + options + navigation -->
                 <Grid Grid.Row="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="68" />
@@ -222,7 +255,6 @@
                             Click="CloseFindBar_Click" />
                 </Grid>
 
-                <!-- Row 1: Replace input + Replace buttons -->
                 <Grid x:Name="ReplaceRowGrid" Grid.Row="1" Margin="0,7,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="68" />
@@ -248,8 +280,7 @@
                                 Content="Replace All in File"
                                 ToolTip="Replace across entire file (undoable up to 500k cells; streams to disk swap for multi-GB edits)"
                                 Click="ReplaceAll_Click" />
-                        <TextBlock x:Name="RegexHintLabel"
-                                   VerticalAlignment="Center"
+                        <TextBlock VerticalAlignment="Center"
                                    Margin="12,0,0,0"
                                    FontSize="12"
                                    Foreground="#94A3B8"
@@ -257,7 +288,6 @@
                     </WrapPanel>
                 </Grid>
 
-                <!-- Row 2: Live Regex Validation & Active Cell Replacement Preview -->
                 <TextBlock x:Name="SearchFeedbackText"
                            Grid.Row="2"
                            Margin="68,6,0,0"
@@ -319,12 +349,17 @@
 
             <controls:VirtualizedCsvGrid x:Name="CsvGrid" Grid.Row="0">
                 <controls:VirtualizedCsvGrid.ContextMenu>
-                    <ContextMenu Background="#1E293B" Foreground="#F1F5F9" BorderBrush="#334155">
+                    <ContextMenu>
                         <MenuItem Header="Edit Cell (F2)" Click="EditActiveCell_Click" />
                         <Separator />
                         <MenuItem Header="Copy (Ctrl+C)" Click="Copy_Click" />
                         <MenuItem Header="Paste (Ctrl+V)" Click="Paste_Click" />
                         <MenuItem Header="Clear Selected Cells (Del)" Click="ClearCells_Click" />
+                        <Separator />
+                        <MenuItem Header="Sort Column Ascending (▲)" Click="SortActiveAsc_Click" />
+                        <MenuItem Header="Sort Column Descending (▼)" Click="SortActiveDesc_Click" />
+                        <MenuItem Header="Filter This Column..." Click="FilterActiveColumn_Click" />
+                        <MenuItem Header="Multi-Column Sort..." Click="OpenMultiSort_Click" />
                         <Separator />
                         <MenuItem Header="Insert Row Above" Click="InsertRowAbove_Click" />
                         <MenuItem Header="Insert Row Below" Click="InsertRowBelow_Click" />
@@ -332,6 +367,8 @@
                         <Separator />
                         <MenuItem Header="Insert Column Left" Click="InsertColumnLeft_Click" />
                         <MenuItem Header="Insert Column Right" Click="InsertColumnRight_Click" />
+                        <MenuItem Header="Move Column Left" Click="MoveColumnLeft_Click" />
+                        <MenuItem Header="Move Column Right" Click="MoveColumnRight_Click" />
                         <MenuItem Header="Rename Column..." Click="RenameColumn_Click" />
                         <MenuItem Header="Delete Column" Click="DeleteColumn_Click" />
                     </ContextMenu>
@@ -388,25 +425,30 @@
         </Grid>
 
         <!-- 6. BOTTOM STATUS BAR -->
-        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="12,5">
+        <Border Grid.Row="5" Background="#0F172A" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="12,4">
             <DockPanel>
-                <!-- Right telemetry pills -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="StatusRowsText" Text="Rows: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusColsText" Text="Cols: 0" Foreground="#CBD5E1" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusEncodingText" Text="UTF-8" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusFileSizeText" Text="New File" Foreground="#94A3B8" FontSize="12" Margin="12,0" />
-                    <TextBlock Text="|" Foreground="#334155" />
-                    <TextBlock x:Name="StatusMemoryText" Text="RAM: -- MB" Foreground="#38BDF8" FontSize="12" Margin="12,0,0,0" />
+                    <TextBlock x:Name="StatusRowsText" Text="Rows: 0" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusColsText" Text="Cols: 0" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <Button x:Name="BtnStatusEncoding"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Content="UTF-8"
+                            Padding="8,2"
+                            Margin="8,0"
+                            FontSize="11.5"
+                            ToolTip="Click to detect, reopen, or convert file character encoding"
+                            Click="OpenEncodingDialog_Click" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusFileSizeText" Text="New File" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" Margin="10,0" />
+                    <TextBlock Text="|" Foreground="#334155" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusMemoryText" Text="RAM: -- MB" Foreground="#38BDF8" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
                 </StackPanel>
 
-                <!-- Left live message & background progress -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="StatusMessageText"
-                               Text="Ready — Drop any multi-GB CSV/TSV file or press Ctrl+O"
+                               Text="Ready — Drag column headers to reorder · Click/Shift+Click headers to sort"
                                Foreground="#94A3B8"
                                FontSize="12"
                                VerticalAlignment="Center" />

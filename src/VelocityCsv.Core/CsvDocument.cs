@@ -8,6 +8,8 @@ public readonly record struct CellCoordinate(long DataRow, int Column);
 
 public readonly record struct ColumnDescriptor(int ColumnId, int? SourcePhysicalColumn, string FallbackName);
 
+public sealed record UndoHistoryItem(int StepsCount, string Description, DateTime Timestamp);
+
 internal readonly record struct RowIdentity(bool IsPhysical, long Id);
 
 internal sealed class RowPiece
@@ -50,6 +52,8 @@ public sealed class CsvDocument : IDisposable
     private SparseRowIndex _index;
     private CsvDialect _dialect;
     private CsvDialect _originalFileDialect;
+    private Encoding _targetSaveEncoding;
+    private bool _targetSaveEmitBom;
 
     private List<RowPiece> _pieces = [];
     private long[] _piecePrefixSums = []; // cumulative start docRow of each piece
@@ -122,7 +126,39 @@ public sealed class CsvDocument : IDisposable
         {
             lock (_lock)
             {
-                return _hasUnsavedSwapBacking || _undoStack.Count != _savedUndoDepth;
+                bool encodingPendingConversion =
+                    _targetSaveEncoding.CodePage != _dialect.Encoding.CodePage ||
+                    _targetSaveEmitBom != _dialect.EmitBom;
+                return _hasUnsavedSwapBacking || encodingPendingConversion || _undoStack.Count != _savedUndoDepth;
+            }
+        }
+    }
+
+    public CsvEncodingOption CurrentSourceEncodingOption
+    {
+        get { lock (_lock) return CsvEncodingService.GetOptionForDialect(_dialect); }
+    }
+
+    public CsvEncodingOption TargetSaveEncodingOption
+    {
+        get
+        {
+            lock (_lock)
+            {
+                var saveDialect = _dialect with { Encoding = _targetSaveEncoding, EmitBom = _targetSaveEmitBom };
+                return CsvEncodingService.GetOptionForDialect(saveDialect);
+            }
+        }
+    }
+
+    public bool HasPendingEncodingConversion
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _targetSaveEncoding.CodePage != _dialect.Encoding.CodePage ||
+                       _targetSaveEmitBom != _dialect.EmitBom;
             }
         }
     }
@@ -147,12 +183,54 @@ public sealed class CsvDocument : IDisposable
         get { lock (_lock) return _redoStack.Count > 0 ? _redoStack.Peek().Description : null; }
     }
 
+    public int UndoCount
+    {
+        get { lock (_lock) return _undoStack.Count; }
+    }
+
+    public int RedoCount
+    {
+        get { lock (_lock) return _redoStack.Count; }
+    }
+
+    public IReadOnlyList<UndoHistoryItem> GetUndoHistory(int maxItems = 100)
+    {
+        lock (_lock)
+        {
+            var items = new List<UndoHistoryItem>(Math.Min(maxItems, _undoStack.Count));
+            int step = 1;
+            foreach (IEditAction act in _undoStack)
+            {
+                items.Add(new UndoHistoryItem(step++, act.Description, act.Timestamp));
+                if (items.Count >= maxItems) break;
+            }
+            return items;
+        }
+    }
+
+    public IReadOnlyList<UndoHistoryItem> GetRedoHistory(int maxItems = 100)
+    {
+        lock (_lock)
+        {
+            var items = new List<UndoHistoryItem>(Math.Min(maxItems, _redoStack.Count));
+            int step = 1;
+            foreach (IEditAction act in _redoStack)
+            {
+                items.Add(new UndoHistoryItem(step++, act.Description, act.Timestamp));
+                if (items.Count >= maxItems) break;
+            }
+            return items;
+        }
+    }
+
     private CsvDocument(string? filePath, MappedFileSource source, CsvDialect dialect)
     {
         FilePath = filePath;
         _source = source;
         _dialect = dialect;
         _originalFileDialect = dialect;
+        _targetSaveEncoding = dialect.Encoding;
+        _targetSaveEmitBom = dialect.EmitBom;
         _index = new SparseRowIndex(source, dialect);
         ClearParsedRowCache();
     }
@@ -311,6 +389,88 @@ public sealed class CsvDocument : IDisposable
                 _index = new SparseRowIndex(_source, _dialect);
                 InitializeFromSource(16 * 1024 * 1024);
             }
+        }
+    }
+
+    /// <summary>
+    /// Re-interprets and re-indexes the underlying memory-mapped file bytes using a different character encoding.
+    /// </summary>
+    public void ReopenWithEncoding(CsvEncodingOption option)
+    {
+        lock (_lock)
+        {
+            Encoding newEnc = option.CreateEncoding();
+            _dialect = _dialect with { Encoding = newEnc, EmitBom = option.EmitBom };
+            _originalFileDialect = _dialect;
+            _targetSaveEncoding = newEnc;
+            _targetSaveEmitBom = option.EmitBom;
+
+            _physicalCellOverrides.Clear();
+            _insertedRowCells.Clear();
+            _undoStack.Clear();
+            _redoStack.Clear();
+            _savedUndoDepth = 0;
+            ClearParsedRowCache();
+
+            if (_source.ByteLength > 0)
+            {
+                _index = new SparseRowIndex(_source, _dialect);
+                InitializeFromSource(16 * 1024 * 1024);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets the target output encoding and BOM setting that will be written on the next Save / Save As,
+    /// without altering how current source bytes on disk are decoded.
+    /// </summary>
+    public void SetSaveEncoding(CsvEncodingOption option)
+    {
+        lock (_lock)
+        {
+            Encoding newEnc = option.CreateEncoding();
+            if (_targetSaveEncoding.CodePage == newEnc.CodePage && _targetSaveEmitBom == option.EmitBom)
+            {
+                return;
+            }
+
+            Encoding oldEnc = _targetSaveEncoding;
+            bool oldBom = _targetSaveEmitBom;
+            string oldName = TargetSaveEncodingOption.DisplayName;
+            ExecuteActionUnlocked(new EncodingEditAction(
+                $"Convert Encoding ({oldName} → {option.DisplayName})",
+                oldEnc, oldBom,
+                newEnc, option.EmitBom));
+        }
+    }
+
+    public int GetColumnId(int columnIndex)
+    {
+        lock (_lock)
+        {
+            return (columnIndex >= 0 && columnIndex < _columns.Count) ? _columns[columnIndex].ColumnId : -1;
+        }
+    }
+
+    /// <summary>
+    /// Reorders a column from fromIndex to toIndex in O(1) metadata time with full Undo/Redo support.
+    /// </summary>
+    public void MoveColumn(int fromIndex, int toIndex)
+    {
+        lock (_lock)
+        {
+            if (fromIndex < 0 || fromIndex >= _columns.Count) return;
+            toIndex = Math.Clamp(toIndex, 0, _columns.Count - 1);
+            if (fromIndex == toIndex) return;
+
+            var before = new List<ColumnDescriptor>(_columns);
+            var after = new List<ColumnDescriptor>(_columns);
+            ColumnDescriptor moved = after[fromIndex];
+            after.RemoveAt(fromIndex);
+            after.Insert(toIndex, moved);
+
+            string colName = GetColumnHeader(fromIndex);
+            ExecuteActionUnlocked(new ColumnsEditAction($"Move Column '{colName}'", before, after));
         }
     }
 
@@ -673,7 +833,8 @@ public sealed class CsvDocument : IDisposable
         lock (_lock)
         {
             long docRow = _dialect.HasHeaderRow ? dataRow + 1 : dataRow;
-            SetDocumentCellInternal(docRow, column, newValue ?? string.Empty);
+            string colName = CsvDialect.GetExcelColumnName(column);
+            SetDocumentCellInternal(docRow, column, newValue ?? string.Empty, $"Edit Cell R{dataRow + 1:N0} · {colName}");
         }
     }
 
@@ -1036,31 +1197,41 @@ public sealed class CsvDocument : IDisposable
         return list;
     }
 
-    public void Undo()
+    public void Undo() => UndoSteps(1);
+
+    public void Redo() => RedoSteps(1);
+
+    public int UndoSteps(int steps)
     {
+        if (steps <= 0) return 0;
         lock (_lock)
         {
-            if (_undoStack.Count == 0)
+            int done = 0;
+            while (done < steps && _undoStack.Count > 0)
             {
-                return;
+                IEditAction action = _undoStack.Pop();
+                action.Undo(this);
+                _redoStack.Push(action);
+                done++;
             }
-            IEditAction action = _undoStack.Pop();
-            action.Undo(this);
-            _redoStack.Push(action);
+            return done;
         }
     }
 
-    public void Redo()
+    public int RedoSteps(int steps)
     {
+        if (steps <= 0) return 0;
         lock (_lock)
         {
-            if (_redoStack.Count == 0)
+            int done = 0;
+            while (done < steps && _redoStack.Count > 0)
             {
-                return;
+                IEditAction action = _redoStack.Pop();
+                action.Apply(this);
+                _undoStack.Push(action);
+                done++;
             }
-            IEditAction action = _redoStack.Pop();
-            action.Apply(this);
-            _undoStack.Push(action);
+            return done;
         }
     }
 
@@ -1128,6 +1299,7 @@ public sealed class CsvDocument : IDisposable
     private interface IEditAction
     {
         string Description { get; }
+        DateTime Timestamp { get; }
         void Apply(CsvDocument doc);
         void Undo(CsvDocument doc);
     }
@@ -1135,6 +1307,7 @@ public sealed class CsvDocument : IDisposable
     private sealed class BatchCellsEditAction(string description, List<SingleCellDelta> deltas) : IEditAction
     {
         public string Description => description;
+        public DateTime Timestamp { get; } = DateTime.Now;
 
         public void Apply(CsvDocument doc)
         {
@@ -1157,6 +1330,7 @@ public sealed class CsvDocument : IDisposable
     private sealed class PiecesEditAction(string description, List<RowPiece> before, List<RowPiece> after) : IEditAction
     {
         public string Description => description;
+        public DateTime Timestamp { get; } = DateTime.Now;
 
         public void Apply(CsvDocument doc)
         {
@@ -1174,9 +1348,33 @@ public sealed class CsvDocument : IDisposable
     private sealed class ColumnsEditAction(string description, List<ColumnDescriptor> before, List<ColumnDescriptor> after) : IEditAction
     {
         public string Description => description;
+        public DateTime Timestamp { get; } = DateTime.Now;
 
         public void Apply(CsvDocument doc) => doc._columns = new List<ColumnDescriptor>(after);
         public void Undo(CsvDocument doc) => doc._columns = new List<ColumnDescriptor>(before);
+    }
+
+    private sealed class EncodingEditAction(
+        string description,
+        Encoding oldEnc,
+        bool oldBom,
+        Encoding newEnc,
+        bool newBom) : IEditAction
+    {
+        public string Description => description;
+        public DateTime Timestamp { get; } = DateTime.Now;
+
+        public void Apply(CsvDocument doc)
+        {
+            doc._targetSaveEncoding = newEnc;
+            doc._targetSaveEmitBom = newBom;
+        }
+
+        public void Undo(CsvDocument doc)
+        {
+            doc._targetSaveEncoding = oldEnc;
+            doc._targetSaveEmitBom = oldBom;
+        }
     }
 
     private sealed class CompositeBatchEditAction(
@@ -1186,6 +1384,7 @@ public sealed class CsvDocument : IDisposable
         List<SingleCellDelta> deltas) : IEditAction
     {
         public string Description => description;
+        public DateTime Timestamp { get; } = DateTime.Now;
 
         public void Apply(CsvDocument doc)
         {
@@ -1216,7 +1415,9 @@ public sealed class CsvDocument : IDisposable
             return false;
         }
         if (_dialect.Delimiter != _originalFileDialect.Delimiter ||
-            _dialect.Encoding.CodePage != _originalFileDialect.Encoding.CodePage)
+            _dialect.Encoding.CodePage != _originalFileDialect.Encoding.CodePage ||
+            _targetSaveEncoding.CodePage != _originalFileDialect.Encoding.CodePage ||
+            _targetSaveEmitBom != _originalFileDialect.EmitBom)
         {
             return false;
         }
@@ -1284,14 +1485,18 @@ public sealed class CsvDocument : IDisposable
                 char preserveDelim = _dialect.Delimiter;
 
                 _source = MappedFileSource.Open(fullTarget);
+                Encoding savedEnc = _targetSaveEncoding;
+                bool savedBom = _targetSaveEmitBom;
                 _dialect = _dialect with
                 {
                     Delimiter = preserveDelim,
                     HasHeaderRow = preserveHeaderSetting,
-                    Encoding = _source.DetectedEncoding,
-                    EmitBom = _source.BomLength > 0
+                    Encoding = savedEnc,
+                    EmitBom = savedBom
                 };
                 _originalFileDialect = _dialect;
+                _targetSaveEncoding = savedEnc;
+                _targetSaveEmitBom = savedBom;
                 _index = new SparseRowIndex(_source, _dialect);
 
                 _physicalCellOverrides.Clear();
@@ -1345,6 +1550,8 @@ public sealed class CsvDocument : IDisposable
                 EmitBom = _source.BomLength > 0
             };
             _originalFileDialect = _dialect;
+            _targetSaveEncoding = _dialect.Encoding;
+            _targetSaveEmitBom = _dialect.EmitBom;
             _index = new SparseRowIndex(_source, _dialect);
 
             _physicalCellOverrides.Clear();
@@ -1370,7 +1577,12 @@ public sealed class CsvDocument : IDisposable
         lock (_lock)
         {
             piecesSnapshot = ClonePiecesUnlocked();
-            dialectSnapshot = _dialect;
+            // Output stream uses the target save encoding & BOM while reading physical slices still uses _dialect!
+            dialectSnapshot = _dialect with
+            {
+                Encoding = _targetSaveEncoding,
+                EmitBom = _targetSaveEmitBom
+            };
             canDirectCopy = CanDirectCopyUnmodifiedPhysicalRowsUnlocked();
             totalRowsSnapshot = _totalDocRows;
             colCountSnapshot = _columns.Count;
@@ -1520,7 +1732,8 @@ public sealed class CsvDocument : IDisposable
 
     private bool EndsWithLineFeed(long endByte)
     {
-        if (!_source.IsUtf16)
+        int cp = _dialect.Encoding.CodePage;
+        if (cp is not (1200 or 1201))
         {
             return _source.GetByte(endByte - 1) == (byte)'\n';
         }
@@ -1530,7 +1743,7 @@ public sealed class CsvDocument : IDisposable
         }
         byte b0 = _source.GetByte(endByte - 2);
         byte b1 = _source.GetByte(endByte - 1);
-        return _source.IsUtf16Be ? (b0 == 0 && b1 == (byte)'\n') : (b0 == (byte)'\n' && b1 == 0);
+        return cp == 1201 ? (b0 == 0 && b1 == (byte)'\n') : (b0 == (byte)'\n' && b1 == 0);
     }
 
     private string[] GetRowCellsByIdentityUnlocked(RowIdentity rowId)

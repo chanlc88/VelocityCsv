@@ -17,6 +17,7 @@ namespace VelocityCsv.App;
 public partial class MainWindow : Window
 {
     private CsvDocument? _document;
+    private CsvDataView? _dataView;
     private CancellationTokenSource? _indexingCts;
     private CancellationTokenSource? _activeOpCts;
     private bool _suppressFormulaSync;
@@ -37,6 +38,9 @@ public partial class MainWindow : Window
         CsvGrid.ActiveCellChanged += CsvGrid_ActiveCellChanged;
         CsvGrid.DocumentMutated += (_, _) => OnDocumentMutated();
         CsvGrid.ColumnHeaderDoubleClicked += (_, col) => PromptRenameColumn(col);
+        CsvGrid.ColumnReorderRequested += (_, move) => PerformColumnMove(move.FromIndex, move.ToIndex);
+        CsvGrid.ColumnSortRequested += async (_, req) => await ToggleHeaderSortAsync(req.Column, req.AppendMultiSort);
+        CsvGrid.ColumnFilterSubmitted += async (_, req) => await ApplyColumnFilterAsync(req.Column, req.Expression);
 
         _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _telemetryTimer.Tick += (_, _) => UpdateMemoryIndicator();
@@ -62,53 +66,6 @@ public partial class MainWindow : Window
         };
     }
 
-    private async Task CheckForUpdatesSilentlyOnStartupAsync()
-    {
-        try
-        {
-            await Task.Delay(2500);
-            UpdateCheckResult res = await AppUpdateChecker.CheckForUpdatesAsync(SelfUpdateCoordinator.CurrentVersion);
-            if (res.IsUpdateAvailable && res.LatestRelease != null)
-            {
-                _latestBackgroundUpdateCheck = res;
-                BtnUpdateAvailable.Content = $"⬇ Update to {res.LatestRelease.TagName}";
-                BtnUpdateAvailable.Visibility = Visibility.Visible;
-            }
-        }
-        catch
-        {
-            // Silent startup check never interrupts offline users
-        }
-    }
-
-    private void CheckForUpdates_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new UpdateDialog(
-            this,
-            confirmCanRestartApp: ConfirmDiscardOrSaveIfDirty,
-            prefetchedResult: _latestBackgroundUpdateCheck);
-        dlg.ShowDialog();
-        _latestBackgroundUpdateCheck = null;
-    }
-
-    private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo($"https://github.com/{AppUpdateChecker.RepoOwner}/{AppUpdateChecker.RepoName}")
-            {
-                UseShellExecute = true
-            });
-        }
-        catch { }
-    }
-
-    private void About_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new AboutDialog(this);
-        dlg.ShowDialog();
-    }
-
     // ===================== DOCUMENT LIFECYCLE =====================
 
     private void AttachNewDocument(CsvDocument doc)
@@ -116,10 +73,11 @@ public partial class MainWindow : Window
         CancelBackgroundWork();
         _document?.Dispose();
         _document = doc;
+        _dataView = new CsvDataView(doc);
 
         SyncHeaderAndDelimiterControls();
         RebuildSearchColumnScopeItems();
-        CsvGrid.AttachDocument(doc);
+        CsvGrid.AttachDocument(doc, _dataView);
         UpdateTitleAndStatus();
         UpdateUndoRedoButtons();
     }
@@ -137,17 +95,19 @@ public partial class MainWindow : Window
 
             _document?.Dispose();
             _document = doc;
+            _dataView = new CsvDataView(doc);
 
             SyncHeaderAndDelimiterControls();
             RebuildSearchColumnScopeItems();
-            CsvGrid.AttachDocument(doc);
+            CsvGrid.AttachDocument(doc, _dataView);
             CloseResultsDrawer();
             UpdateTitleAndStatus();
             UpdateUndoRedoButtons();
 
+            string encName = doc.CurrentSourceEncodingOption.DisplayName;
             if (doc.IsIndexingComplete)
             {
-                SetStatus($"Opened {Path.GetFileName(filePath)} ({doc.DataRowCount:N0} rows, {FormatBytes(doc.OriginalFileSizeBytes)}) in {sw.Elapsed.TotalMilliseconds:F0} ms.");
+                SetStatus($"Opened {Path.GetFileName(filePath)} ({doc.DataRowCount:N0} rows, {encName}, {FormatBytes(doc.OriginalFileSizeBytes)}) in {sw.Elapsed.TotalMilliseconds:F0} ms.");
             }
             else
             {
@@ -209,7 +169,7 @@ public partial class MainWindow : Window
                     CsvGrid.NotifyBackgroundRowsExtended();
                     UpdateTitleAndStatus();
                     SetStatus(
-                        $"Ready — {doc.DataRowCount:N0} rows ({FormatBytes(doc.OriginalFileSizeBytes)}) | Instant preview in {initialOpenTime.TotalMilliseconds:F0} ms, full index in {fullSw.Elapsed.TotalSeconds:F2}s.");
+                        $"Ready — {doc.DataRowCount:N0} rows ({doc.CurrentSourceEncodingOption.DisplayName}, {FormatBytes(doc.OriginalFileSizeBytes)}) | Preview in {initialOpenTime.TotalMilliseconds:F0} ms, full index in {fullSw.Elapsed.TotalSeconds:F2}s.");
                 }
             });
         }, TaskScheduler.Default);
@@ -230,10 +190,7 @@ public partial class MainWindow : Window
                 FileName = string.IsNullOrWhiteSpace(targetPath) ? "untitled.csv" : Path.GetFileName(targetPath),
                 DefaultExt = _document.Dialect.Delimiter == '\t' ? ".tsv" : ".csv"
             };
-            if (dlg.ShowDialog(this) != true)
-            {
-                return false;
-            }
+            if (dlg.ShowDialog(this) != true) return false;
             targetPath = dlg.FileName;
         }
 
@@ -253,10 +210,15 @@ public partial class MainWindow : Window
             await _document.SaveAsync(targetPath, progress, _activeOpCts.Token);
             sw.Stop();
 
+            if (_dataView != null && !_dataView.IsIdentityView)
+            {
+                await RebuildDataViewAsync();
+            }
+
             CsvGrid.RefreshData(preserveScrollAndSelection: true);
             UpdateTitleAndStatus();
             UpdateUndoRedoButtons();
-            SetStatus($"Saved {Path.GetFileName(targetPath)} ({_document.DataRowCount:N0} rows, {FormatBytes(_document.OriginalFileSizeBytes)}) in {sw.Elapsed.TotalSeconds:F2}s.");
+            SetStatus($"Saved {Path.GetFileName(targetPath)} ({_document.DataRowCount:N0} rows, {_document.CurrentSourceEncodingOption.DisplayName}) in {sw.Elapsed.TotalSeconds:F2}s.");
             return true;
         }
         catch (OperationCanceledException)
@@ -277,12 +239,55 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ExportCurrentView_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null || _dataView == null) return;
+        CsvGrid.CommitInlineEdit();
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export Filtered / Sorted View As CSV",
+            Filter = "CSV Files (*.csv)|*.csv|TSV Files (*.tsv)|*.tsv|All Files (*.*)|*.*",
+            FileName = "exported_view.csv",
+            DefaultExt = _document.Dialect.Delimiter == '\t' ? ".tsv" : ".csv"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        CancelActiveOperationOnly();
+        _activeOpCts = new CancellationTokenSource();
+
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var progress = new Progress<SaveProgress>(p =>
+            {
+                double pct = p.TotalRows > 0 ? 100.0 * p.RowsWritten / p.TotalRows : 100;
+                SetStatus($"Exporting {p.RowsWritten:N0} / {p.TotalRows:N0} visible rows ({pct:F0}%)...", showProgress: true, progressPercent: pct, cancellable: true);
+            });
+
+            await _dataView.ExportVisibleRowsAsync(dlg.FileName, progress, _activeOpCts.Token);
+            sw.Stop();
+            SetStatus($"Exported {_dataView.ViewRowCount:N0} visible row(s) to {Path.GetFileName(dlg.FileName)} in {sw.Elapsed.TotalSeconds:F2}s.");
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("Export cancelled.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Export failed.");
+            MessageBox.Show(this, ex.Message, "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _activeOpCts?.Dispose();
+            _activeOpCts = null;
+        }
+    }
+
     private bool ConfirmDiscardOrSaveIfDirty()
     {
-        if (_document == null || !_document.IsDirty)
-        {
-            return true;
-        }
+        if (_document == null || !_document.IsDirty) return true;
 
         string name = string.IsNullOrEmpty(_document.FilePath) ? "Untitled.csv" : Path.GetFileName(_document.FilePath);
         MessageBoxResult res = MessageBox.Show(
@@ -292,16 +297,9 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Warning);
 
-        if (res == MessageBoxResult.Cancel)
-        {
-            return false;
-        }
-        if (res == MessageBoxResult.No)
-        {
-            return true;
-        }
+        if (res == MessageBoxResult.Cancel) return false;
+        if (res == MessageBoxResult.No) return true;
 
-        // Synchronous wait via nested frame only if user clicked Yes during Closing/Open
         bool ok = false;
         var frame = new DispatcherFrame();
         _ = SaveCurrentDocumentAsync(saveAs: false).ContinueWith(t =>
@@ -313,12 +311,277 @@ public partial class MainWindow : Window
         return ok;
     }
 
+    // ===================== COLUMN REORDER, FILTERING & MULTI-COLUMN SORTING =====================
+
+    private void PerformColumnMove(int fromIndex, int toIndex)
+    {
+        if (_document == null || fromIndex == toIndex) return;
+        CsvGrid.CommitInlineEdit();
+        string header = _document.GetColumnHeader(fromIndex);
+
+        _document.MoveColumn(fromIndex, toIndex);
+        _dataView?.RemapAfterColumnMove(fromIndex, toIndex);
+
+        RebuildSearchColumnScopeItems();
+        CsvGrid.RefreshData(preserveScrollAndSelection: true);
+        CsvGrid.NavigateToViewCell(CsvGrid.ActiveViewRow, toIndex, centerVertically: false);
+        OnDocumentMutated();
+        SetStatus($"Moved column '{header}' to {CsvDialect.GetExcelColumnName(toIndex)}.");
+    }
+
+    private void MoveColumnLeft_Click(object sender, RoutedEventArgs e)
+    {
+        int col = CsvGrid.ActiveDataCell.Column;
+        if (col > 0) PerformColumnMove(col, col - 1);
+    }
+
+    private void MoveColumnRight_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null) return;
+        int col = CsvGrid.ActiveDataCell.Column;
+        if (col + 1 < _document.ColumnCount) PerformColumnMove(col, col + 1);
+    }
+
+    private void ToggleFilterBarMenu_Click(object sender, RoutedEventArgs e)
+        => SetFilterBarVisible(MenuToggleFilterRow.IsChecked);
+
+    private void FilterPill_Click(object sender, RoutedEventArgs e)
+        => SetFilterBarVisible(BtnFilterToggle.IsChecked == true);
+
+    private void SetFilterBarVisible(bool show)
+    {
+        CsvGrid.ShowFilterRow = show;
+        MenuToggleFilterRow.IsChecked = show;
+        BtnFilterToggle.IsChecked = show;
+        if (show && _document != null && _document.ColumnCount > 0)
+        {
+            CsvGrid.BeginFilterEdit(CsvGrid.ActiveDataCell.Column);
+        }
+    }
+
+    private void FilterActiveColumn_Click(object sender, RoutedEventArgs e)
+    {
+        SetFilterBarVisible(true);
+        CsvGrid.BeginFilterEdit(CsvGrid.ActiveDataCell.Column);
+    }
+
+    private async Task ApplyColumnFilterAsync(int column, string expression)
+    {
+        if (_dataView == null) return;
+        _dataView.SetColumnFilter(column, expression);
+        await RebuildDataViewAsync();
+    }
+
+    private async void ClearFilters_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dataView == null || !_dataView.HasActiveFilters) return;
+        _dataView.ClearAllFilters();
+        await RebuildDataViewAsync();
+    }
+
+    private async Task ToggleHeaderSortAsync(int column, bool appendMultiSort)
+    {
+        if (_dataView == null) return;
+        _dataView.ToggleColumnHeaderSort(column, appendMultiSort);
+        await RebuildDataViewAsync();
+    }
+
+    private async void SortActiveAsc_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dataView == null) return;
+        _dataView.SetSortCriteria([new SortCriterion(CsvGrid.ActiveDataCell.Column, SortDirection.Ascending)]);
+        await RebuildDataViewAsync();
+    }
+
+    private async void SortActiveDesc_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dataView == null) return;
+        _dataView.SetSortCriteria([new SortCriterion(CsvGrid.ActiveDataCell.Column, SortDirection.Descending)]);
+        await RebuildDataViewAsync();
+    }
+
+    private async void OpenMultiSort_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null || _dataView == null) return;
+        var dlg = new MultiSortDialog(this, _document.GetColumnHeaders(), _dataView.SortCriteria);
+        if (dlg.ShowDialog() == true)
+        {
+            _dataView.SetSortCriteria(dlg.ResultingCriteria);
+            await RebuildDataViewAsync();
+        }
+    }
+
+    private async void ClearSorts_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dataView == null || !_dataView.HasActiveSorts) return;
+        _dataView.ClearAllSorts();
+        await RebuildDataViewAsync();
+    }
+
+    private async void ResetView_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dataView == null) return;
+        _dataView.ResetAll();
+        await RebuildDataViewAsync();
+        SetStatus("Cleared all filters and sorts — showing original document order.");
+    }
+
+    private async Task RebuildDataViewAsync()
+    {
+        if (_document == null || _dataView == null) return;
+
+        CancelActiveOperationOnly();
+        _activeOpCts = new CancellationTokenSource();
+
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var progress = new Progress<ViewTransformProgress>(p =>
+            {
+                double pct = p.Total > 0 ? 100.0 * p.Processed / p.Total : 0;
+                SetStatus($"{p.Stage} ({p.Processed:N0} / {p.Total:N0})...", showProgress: true, progressPercent: pct, cancellable: true);
+            });
+
+            await _dataView.RebuildAsync(progress, _activeOpCts.Token);
+            sw.Stop();
+
+            BtnClearView.Visibility = _dataView.IsIdentityView ? Visibility.Collapsed : Visibility.Visible;
+            CsvGrid.RefreshData(preserveScrollAndSelection: false);
+            UpdateTitleAndStatus();
+
+            if (_dataView.IsIdentityView)
+            {
+                SetStatus($"Showing all {_document.DataRowCount:N0} rows.");
+            }
+            else
+            {
+                string filterInfo = _dataView.HasActiveFilters
+                    ? $"{_dataView.ViewRowCount:N0} of {_document.DataRowCount:N0} rows matched"
+                    : $"All {_dataView.ViewRowCount:N0} rows";
+                string sortInfo = _dataView.HasActiveSorts
+                    ? $" · Sorted by {_dataView.SortCriteria.Count} column(s)"
+                    : "";
+                SetStatus($"{filterInfo}{sortInfo} ({sw.Elapsed.TotalMilliseconds:F0} ms).");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("Filter/sort cancelled.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Filter/sort error: {ex.Message}");
+        }
+        finally
+        {
+            _activeOpCts?.Dispose();
+            _activeOpCts = null;
+        }
+    }
+
+    // ===================== CHARACTER ENCODING DIALOG =====================
+
+    private async void OpenEncodingDialog_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null) return;
+
+        bool canReopen = !string.IsNullOrEmpty(_document.FilePath) && _document.OriginalFileSizeBytes > 0;
+        var dlg = new EncodingDialog(
+            this,
+            _document.CurrentSourceEncodingOption,
+            _document.TargetSaveEncodingOption,
+            canReopen);
+
+        if (dlg.ShowDialog() != true || dlg.SelectedEncoding == null) return;
+
+        CsvEncodingOption chosen = dlg.SelectedEncoding;
+        if (dlg.ChosenAction == EncodingActionKind.ReopenWithEncoding)
+        {
+            if (!ConfirmDiscardOrSaveIfDirty()) return;
+            CancelBackgroundWork();
+            _document.ReopenWithEncoding(chosen);
+            _dataView?.ResetAll();
+            BtnClearView.Visibility = Visibility.Collapsed;
+            RebuildSearchColumnScopeItems();
+            CsvGrid.AttachDocument(_document, _dataView);
+            UpdateTitleAndStatus();
+            UpdateUndoRedoButtons();
+
+            if (!_document.IsIndexingComplete)
+                StartBackgroundIndexing(_document, TimeSpan.Zero);
+            else
+                SetStatus($"Reopened file using encoding: {chosen.DisplayName}.");
+        }
+        else if (dlg.ChosenAction == EncodingActionKind.ConvertOnSave)
+        {
+            _document.SetSaveEncoding(chosen);
+            OnDocumentMutated();
+            SetStatus($"File will be saved using {chosen.DisplayName} (press Ctrl+S to save, or Ctrl+Z to undo).");
+        }
+
+        await Task.CompletedTask;
+    }
+
+    // ===================== UNDO / REDO STACK =====================
+
+    private async void Undo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null || !_document.CanUndo) return;
+        CsvGrid.CancelInlineEdit();
+        string? desc = _document.UndoDescription;
+        _document.Undo();
+        await RefreshAfterHistoryJumpAsync($"Undid: {desc}");
+    }
+
+    private async void Redo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null || !_document.CanRedo) return;
+        CsvGrid.CancelInlineEdit();
+        string? desc = _document.RedoDescription;
+        _document.Redo();
+        await RefreshAfterHistoryJumpAsync($"Redid: {desc}");
+    }
+
+    private async void UndoHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (_document == null) return;
+        CsvGrid.CommitInlineEdit();
+
+        var dlg = new UndoHistoryDialog(this, _document.GetUndoHistory(), _document.GetRedoHistory());
+        if (dlg.ShowDialog() == true && dlg.SelectedSteps > 0)
+        {
+            if (dlg.SelectedIsUndo)
+            {
+                int n = _document.UndoSteps(dlg.SelectedSteps);
+                await RefreshAfterHistoryJumpAsync($"Undid {n} step(s) from history stack.");
+            }
+            else
+            {
+                int n = _document.RedoSteps(dlg.SelectedSteps);
+                await RefreshAfterHistoryJumpAsync($"Redid {n} step(s) from history stack.");
+            }
+        }
+    }
+
+    private async Task RefreshAfterHistoryJumpAsync(string statusMsg)
+    {
+        if (_dataView != null && !_dataView.IsIdentityView)
+        {
+            await RebuildDataViewAsync();
+        }
+        RebuildSearchColumnScopeItems();
+        CsvGrid.RefreshData(preserveScrollAndSelection: true);
+        OnDocumentMutated();
+        SetStatus(statusMsg);
+    }
+
     // ===================== MENU & TOOLBAR HANDLERS =====================
 
     private void NewFile_Click(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDiscardOrSaveIfDirty()) return;
         AttachNewDocument(CsvDocument.CreateNew(columns: 8, initialDataRows: 30, hasHeader: true));
+        BtnClearView.Visibility = Visibility.Collapsed;
         SetStatus("Created new CSV document.");
     }
 
@@ -334,6 +597,7 @@ public partial class MainWindow : Window
 
         if (dlg.ShowDialog(this) == true)
         {
+            BtnClearView.Visibility = Visibility.Collapsed;
             await LoadFileAsync(dlg.FileName);
         }
     }
@@ -342,73 +606,74 @@ public partial class MainWindow : Window
     private async void SaveFileAs_Click(object sender, RoutedEventArgs e) => await SaveCurrentDocumentAsync(saveAs: true);
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void Undo_Click(object sender, RoutedEventArgs e)
-    {
-        if (_document == null || !_document.CanUndo) return;
-        CsvGrid.CancelInlineEdit();
-        _document.Undo();
-        RebuildSearchColumnScopeItems();
-        CsvGrid.RefreshData(preserveScrollAndSelection: true);
-        OnDocumentMutated();
-        SetStatus("Undid last edit.");
-    }
-
-    private void Redo_Click(object sender, RoutedEventArgs e)
-    {
-        if (_document == null || !_document.CanRedo) return;
-        CsvGrid.CancelInlineEdit();
-        _document.Redo();
-        RebuildSearchColumnScopeItems();
-        CsvGrid.RefreshData(preserveScrollAndSelection: true);
-        OnDocumentMutated();
-        SetStatus("Redid edit.");
-    }
-
     private void Copy_Click(object sender, RoutedEventArgs e) => CsvGrid.CopySelectionToClipboard();
     private void Paste_Click(object sender, RoutedEventArgs e) => CsvGrid.PasteFromClipboard();
     private void ClearCells_Click(object sender, RoutedEventArgs e) => CsvGrid.ClearSelectedCells();
     private void EditActiveCell_Click(object sender, RoutedEventArgs e) => CsvGrid.BeginInlineEdit();
 
-    private void InsertRowAbove_Click(object sender, RoutedEventArgs e)
+    private async void InsertRowAbove_Click(object sender, RoutedEventArgs e)
     {
         if (_document == null) return;
         CsvGrid.CommitInlineEdit();
-        long row = CsvGrid.ActiveCell.DataRow;
+        long row = CsvGrid.ActiveDataCell.DataRow;
         _document.InsertDataRow(row);
+        if (_dataView != null && !_dataView.IsIdentityView) await RebuildDataViewAsync();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
         OnDocumentMutated();
         SetStatus($"Inserted row at #{row + 1:N0}.");
     }
 
-    private void InsertRowBelow_Click(object sender, RoutedEventArgs e)
+    private async void InsertRowBelow_Click(object sender, RoutedEventArgs e)
     {
         if (_document == null) return;
         CsvGrid.CommitInlineEdit();
-        long row = Math.Min(_document.DataRowCount, CsvGrid.ActiveCell.DataRow + 1);
+        long row = Math.Min(_document.DataRowCount, CsvGrid.ActiveDataCell.DataRow + 1);
         _document.InsertDataRow(row);
+        if (_dataView != null && !_dataView.IsIdentityView) await RebuildDataViewAsync();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
-        CsvGrid.NavigateToCell(row, CsvGrid.ActiveCell.Column, centerVertically: false);
+        CsvGrid.NavigateToDataRow(row, CsvGrid.ActiveDataCell.Column, centerVertically: false);
         OnDocumentMutated();
         SetStatus($"Inserted row at #{row + 1:N0}.");
     }
 
-    private void DeleteSelectedRows_Click(object sender, RoutedEventArgs e)
+    private async void DeleteSelectedRows_Click(object sender, RoutedEventArgs e)
     {
-        if (_document == null || _document.DataRowCount == 0) return;
+        if (_document == null || _document.DataRowCount == 0 || _dataView == null) return;
         CsvGrid.CommitInlineEdit();
-        var (minR, maxR, _, _) = CsvGrid.SelectionRange;
-        long count = maxR - minR + 1;
-        _document.DeleteDataRows(minR, count);
-        CsvGrid.RefreshData(preserveScrollAndSelection: true);
-        OnDocumentMutated();
-        SetStatus($"Deleted {count:N0} row(s).");
+        var (minVR, maxVR, _, _) = CsvGrid.SelectionViewRange;
+
+        if (_dataView.IsIdentityView)
+        {
+            long count = maxVR - minVR + 1;
+            _document.DeleteDataRows(minVR, count);
+            CsvGrid.RefreshData(preserveScrollAndSelection: true);
+            OnDocumentMutated();
+            SetStatus($"Deleted {count:N0} row(s).");
+        }
+        else
+        {
+            // Map projected view rows back to distinct descending underlying DataRows
+            var targets = new List<long>((int)Math.Min(100_000, maxVR - minVR + 1));
+            for (long vr = minVR; vr <= maxVR; vr++)
+            {
+                targets.Add(_dataView.ViewRowToDataRow(vr));
+            }
+            targets.Sort();
+            for (int i = targets.Count - 1; i >= 0; i--)
+            {
+                _document.DeleteDataRows(targets[i], 1);
+            }
+            await RebuildDataViewAsync();
+            OnDocumentMutated();
+            SetStatus($"Deleted {targets.Count:N0} filtered row(s).");
+        }
     }
 
     private void InsertColumnLeft_Click(object sender, RoutedEventArgs e)
     {
         if (_document == null) return;
         CsvGrid.CommitInlineEdit();
-        int col = CsvGrid.ActiveCell.Column;
+        int col = CsvGrid.ActiveDataCell.Column;
         _document.InsertColumn(col);
         RebuildSearchColumnScopeItems();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
@@ -420,11 +685,11 @@ public partial class MainWindow : Window
     {
         if (_document == null) return;
         CsvGrid.CommitInlineEdit();
-        int col = Math.Min(_document.ColumnCount, CsvGrid.ActiveCell.Column + 1);
+        int col = Math.Min(_document.ColumnCount, CsvGrid.ActiveDataCell.Column + 1);
         _document.InsertColumn(col);
         RebuildSearchColumnScopeItems();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
-        CsvGrid.NavigateToCell(CsvGrid.ActiveCell.DataRow, col, centerVertically: false);
+        CsvGrid.NavigateToViewCell(CsvGrid.ActiveViewRow, col, centerVertically: false);
         OnDocumentMutated();
         SetStatus($"Inserted column at {CsvDialect.GetExcelColumnName(col)}.");
     }
@@ -432,7 +697,7 @@ public partial class MainWindow : Window
     private void RenameColumn_Click(object sender, RoutedEventArgs e)
     {
         if (_document == null) return;
-        PromptRenameColumn(CsvGrid.ActiveCell.Column);
+        PromptRenameColumn(CsvGrid.ActiveDataCell.Column);
     }
 
     private void PromptRenameColumn(int colIndex)
@@ -453,9 +718,10 @@ public partial class MainWindow : Window
     {
         if (_document == null || _document.ColumnCount <= 1) return;
         CsvGrid.CommitInlineEdit();
-        int col = CsvGrid.ActiveCell.Column;
+        int col = CsvGrid.ActiveDataCell.Column;
         string name = _document.GetColumnHeader(col);
         _document.DeleteColumn(col);
+        _dataView?.SetColumnFilter(col, null);
         RebuildSearchColumnScopeItems();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
         OnDocumentMutated();
@@ -469,16 +735,22 @@ public partial class MainWindow : Window
             this,
             "Go To Row",
             $"Enter row number (1 to {_document.DataRowCount:N0}):",
-            (CsvGrid.ActiveCell.DataRow + 1).ToString(CultureInfo.InvariantCulture));
+            (CsvGrid.ActiveDataCell.DataRow + 1).ToString(CultureInfo.InvariantCulture));
 
         if (string.IsNullOrWhiteSpace(input)) return;
         string cleaned = input.Replace(",", "").Replace("_", "").Trim();
         if (long.TryParse(cleaned, NumberStyles.Integer, CultureInfo.InvariantCulture, out long row1Based))
         {
             long target = Math.Clamp(row1Based - 1, 0, _document.DataRowCount - 1);
-            CsvGrid.NavigateToCell(target, CsvGrid.ActiveCell.Column, centerVertically: true);
-            CsvGrid.Focus();
-            SetStatus($"Jumped to row #{target + 1:N0}.");
+            if (!CsvGrid.NavigateToDataRow(target, CsvGrid.ActiveDataCell.Column, centerVertically: true))
+            {
+                SetStatus($"Row #{target + 1:N0} is currently hidden by an active column filter.");
+            }
+            else
+            {
+                CsvGrid.Focus();
+                SetStatus($"Jumped to row #{target + 1:N0}.");
+            }
         }
     }
 
@@ -543,22 +815,19 @@ public partial class MainWindow : Window
 
     // ===================== HEADER & DELIMITER FORMAT =====================
 
-    private void ToggleHeaderRow_Click(object sender, RoutedEventArgs e)
-    {
-        SetHeaderRowMode(MenuHasHeader.IsChecked);
-    }
+    private void ToggleHeaderRow_Click(object sender, RoutedEventArgs e) => SetHeaderRowMode(MenuHasHeader.IsChecked);
+    private void HeaderPill_Click(object sender, RoutedEventArgs e) => SetHeaderRowMode(BtnHeaderToggle.IsChecked == true);
 
-    private void HeaderPill_Click(object sender, RoutedEventArgs e)
-    {
-        SetHeaderRowMode(BtnHeaderToggle.IsChecked == true);
-    }
-
-    private void SetHeaderRowMode(bool hasHeader)
+    private async void SetHeaderRowMode(bool hasHeader)
     {
         if (_document == null) return;
         _document.HasHeaderRow = hasHeader;
         MenuHasHeader.IsChecked = hasHeader;
         BtnHeaderToggle.IsChecked = hasHeader;
+        if (_dataView != null && !_dataView.IsIdentityView)
+        {
+            await RebuildDataViewAsync();
+        }
         RebuildSearchColumnScopeItems();
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
         UpdateTitleAndStatus();
@@ -566,10 +835,7 @@ public partial class MainWindow : Window
 
     private void ChangeDelimiterMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem mi && mi.Tag is string tag && tag.Length > 0)
-        {
-            ApplyNewDelimiter(tag[0]);
-        }
+        if (sender is MenuItem mi && mi.Tag is string tag && tag.Length > 0) ApplyNewDelimiter(tag[0]);
     }
 
     private void DelimiterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -592,9 +858,11 @@ public partial class MainWindow : Window
 
         CancelBackgroundWork();
         _document.ChangeDelimiter(delim);
+        _dataView?.ResetAll();
+        BtnClearView.Visibility = Visibility.Collapsed;
         SyncHeaderAndDelimiterControls();
         RebuildSearchColumnScopeItems();
-        CsvGrid.AttachDocument(_document);
+        CsvGrid.AttachDocument(_document, _dataView);
         UpdateTitleAndStatus();
         UpdateUndoRedoButtons();
 
@@ -611,8 +879,7 @@ public partial class MainWindow : Window
         BtnHeaderToggle.IsChecked = _document.HasHeaderRow;
 
         _suppressDelimiterComboEvent = true;
-        char d = _document.Dialect.Delimiter;
-        DelimiterCombo.SelectedIndex = d switch
+        DelimiterCombo.SelectedIndex = _document.Dialect.Delimiter switch
         {
             '\t' => 1,
             ';' => 2,
@@ -652,7 +919,7 @@ public partial class MainWindow : Window
         {
             if (_document != null)
             {
-                var cell = CsvGrid.ActiveCell;
+                var cell = CsvGrid.ActiveDataCell;
                 FormulaTextBox.Text = _document.GetCell(cell.DataRow, cell.Column);
             }
             CsvGrid.Focus();
@@ -669,7 +936,7 @@ public partial class MainWindow : Window
     private void CommitFormulaBarValue()
     {
         if (_suppressFormulaSync || _document == null || _document.DataRowCount == 0) return;
-        var cell = CsvGrid.ActiveCell;
+        var cell = CsvGrid.ActiveDataCell;
         _document.SetCell(cell.DataRow, cell.Column, FormulaTextBox.Text);
         CsvGrid.RefreshData(preserveScrollAndSelection: true);
         OnDocumentMutated();
@@ -743,10 +1010,7 @@ public partial class MainWindow : Window
 
     private void UpdateLiveSearchPreview()
     {
-        if (FindReplacePanel.Visibility != Visibility.Visible)
-        {
-            return;
-        }
+        if (FindReplacePanel.Visibility != Visibility.Visible) return;
 
         SearchOptions opts = BuildSearchOptions();
         if (string.IsNullOrEmpty(opts.SearchPattern))
@@ -758,7 +1022,7 @@ public partial class MainWindow : Window
         }
 
         string sampleCell = _document != null && _document.DataRowCount > 0
-            ? _document.GetCell(CsvGrid.ActiveCell.DataRow, CsvGrid.ActiveCell.Column)
+            ? _document.GetCell(CsvGrid.ActiveDataCell.DataRow, CsvGrid.ActiveDataCell.Column)
             : string.Empty;
 
         var (isValid, matchesSample, previewOut, error) = CsvSearchEngine.PreviewReplacement(sampleCell, opts);
@@ -859,7 +1123,7 @@ public partial class MainWindow : Window
             SearchMatch? hit = await CsvSearchEngine.FindNextAsync(
                 _document,
                 query,
-                CsvGrid.ActiveCell,
+                CsvGrid.ActiveDataCell,
                 searchForward: forward,
                 includeStartCell: false,
                 progress: progress,
@@ -867,8 +1131,14 @@ public partial class MainWindow : Window
 
             if (hit is SearchMatch m)
             {
-                CsvGrid.NavigateToCell(m.DataRow, m.Column, centerVertically: true);
-                SetStatus($"Match at Row #{m.DataRow + 1:N0}, Col {CsvDialect.GetExcelColumnName(m.Column)}.");
+                if (!CsvGrid.NavigateToDataRow(m.DataRow, m.Column, centerVertically: true))
+                {
+                    SetStatus($"Match at Row #{m.DataRow + 1:N0} (hidden by active filter — click Reset View to display).");
+                }
+                else
+                {
+                    SetStatus($"Match at Row #{m.DataRow + 1:N0}, Col {CsvDialect.GetExcelColumnName(m.Column)}.");
+                }
             }
             else
             {
@@ -899,15 +1169,13 @@ public partial class MainWindow : Window
 
         CsvGrid.CommitInlineEdit();
 
-        // If current active cell matches, replace it first
-        bool replacedCurrent = CsvSearchEngine.ReplaceSingleCell(_document, CsvGrid.ActiveCell, query);
+        bool replacedCurrent = CsvSearchEngine.ReplaceSingleCell(_document, CsvGrid.ActiveDataCell, query);
         if (replacedCurrent)
         {
             CsvGrid.RefreshData(preserveScrollAndSelection: true);
             OnDocumentMutated();
         }
 
-        // Advance to next matching cell
         CancelActiveOperationOnly();
         _activeOpCts = new CancellationTokenSource();
         try
@@ -915,14 +1183,14 @@ public partial class MainWindow : Window
             SearchMatch? next = await CsvSearchEngine.FindNextAsync(
                 _document,
                 query,
-                CsvGrid.ActiveCell,
+                CsvGrid.ActiveDataCell,
                 searchForward: true,
                 includeStartCell: false,
                 ct: _activeOpCts.Token);
 
             if (next is SearchMatch m)
             {
-                CsvGrid.NavigateToCell(m.DataRow, m.Column, centerVertically: true);
+                CsvGrid.NavigateToDataRow(m.DataRow, m.Column, centerVertically: true);
                 SetStatus(replacedCurrent
                     ? $"Replaced cell and moved to next match at Row #{m.DataRow + 1:N0}."
                     : $"Moved to match at Row #{m.DataRow + 1:N0}. Click Replace again to replace.");
@@ -1034,6 +1302,11 @@ public partial class MainWindow : Window
             SetStatus("Running Replace All...", showProgress: true, indeterminate: true, cancellable: true);
             ReplaceSummary res = await CsvSearchEngine.ReplaceAllAsync(_document, query, progress, _activeOpCts.Token);
 
+            if (_dataView != null && !_dataView.IsIdentityView)
+            {
+                await RebuildDataViewAsync();
+            }
+
             CsvGrid.RefreshData(preserveScrollAndSelection: true);
             OnDocumentMutated();
 
@@ -1064,10 +1337,7 @@ public partial class MainWindow : Window
         ResultsSplitter.Visibility = Visibility.Visible;
         ResultsDrawer.Visibility = Visibility.Visible;
         ResultsSplitterRow.Height = new GridLength(5);
-        if (ResultsDrawerRow.Height.Value < 80)
-        {
-            ResultsDrawerRow.Height = new GridLength(190);
-        }
+        if (ResultsDrawerRow.Height.Value < 80) ResultsDrawerRow.Height = new GridLength(190);
     }
 
     private void CloseResultsDrawer()
@@ -1084,8 +1354,57 @@ public partial class MainWindow : Window
     {
         if (SearchResultsList.SelectedItem is SearchResultRowItem item)
         {
-            CsvGrid.NavigateToCell(item.Match.DataRow, item.Match.Column, centerVertically: true);
+            if (!CsvGrid.NavigateToDataRow(item.Match.DataRow, item.Match.Column, centerVertically: true))
+            {
+                SetStatus($"Row #{item.Match.DataRow + 1:N0} is hidden by an active filter — click Reset View to display.");
+            }
         }
+    }
+
+    // ===================== HELP & AUTO-UPDATE =====================
+
+    private async Task CheckForUpdatesSilentlyOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            UpdateCheckResult res = await AppUpdateChecker.CheckForUpdatesAsync(SelfUpdateCoordinator.CurrentVersion);
+            if (res.IsUpdateAvailable && res.LatestRelease != null)
+            {
+                _latestBackgroundUpdateCheck = res;
+                BtnUpdateAvailable.Content = $"⬇ Update to {res.LatestRelease.TagName}";
+                BtnUpdateAvailable.Visibility = Visibility.Visible;
+            }
+        }
+        catch { }
+    }
+
+    private void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new UpdateDialog(
+            this,
+            confirmCanRestartApp: ConfirmDiscardOrSaveIfDirty,
+            prefetchedResult: _latestBackgroundUpdateCheck);
+        dlg.ShowDialog();
+        _latestBackgroundUpdateCheck = null;
+    }
+
+    private void OpenGitHubRepo_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo($"https://github.com/{AppUpdateChecker.RepoOwner}/{AppUpdateChecker.RepoName}")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new AboutDialog(this);
+        dlg.ShowDialog();
     }
 
     // ===================== GLOBAL SHORTCUTS, DRAG-DROP & STATUS =====================
@@ -1115,6 +1434,16 @@ public partial class MainWindow : Window
             SaveFile_Click(this, new RoutedEventArgs());
             e.Handled = true;
         }
+        else if (ctrl && shift && e.Key == Key.L)
+        {
+            SetFilterBarVisible(!CsvGrid.ShowFilterRow);
+            e.Handled = true;
+        }
+        else if (ctrl && shift && e.Key == Key.H)
+        {
+            UndoHistory_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
         else if (ctrl && shift && e.Key == Key.F)
         {
             OpenFindReplaceBar(showReplace: false);
@@ -1141,6 +1470,11 @@ public partial class MainWindow : Window
             _ = RunFindStepAsync(forward: !shift);
             e.Handled = true;
         }
+        else if (ctrl && shift && e.Key == Key.Z && !(Keyboard.FocusedElement is TextBox))
+        {
+            Redo_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
         else if (ctrl && e.Key == Key.Z && !(Keyboard.FocusedElement is TextBox))
         {
             Undo_Click(this, new RoutedEventArgs());
@@ -1165,6 +1499,7 @@ public partial class MainWindow : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0 && File.Exists(files[0]))
         {
             if (!ConfirmDiscardOrSaveIfDirty()) return;
+            BtnClearView.Visibility = Visibility.Collapsed;
             await LoadFileAsync(files[0]);
         }
     }
@@ -1206,8 +1541,14 @@ public partial class MainWindow : Window
     {
         bool canUndo = _document?.CanUndo ?? false;
         bool canRedo = _document?.CanRedo ?? false;
+        int undoCount = _document?.UndoCount ?? 0;
+        int redoCount = _document?.RedoCount ?? 0;
+
         BtnUndo.IsEnabled = canUndo;
         BtnRedo.IsEnabled = canRedo;
+        BtnUndoHistory.IsEnabled = canUndo || canRedo;
+        BtnUndoHistory.Content = (undoCount + redoCount) > 0 ? $"▾ Stack ({undoCount})" : "▾ Stack";
+
         MenuUndo.IsEnabled = canUndo;
         MenuRedo.IsEnabled = canRedo;
 
@@ -1228,9 +1569,23 @@ public partial class MainWindow : Window
         Title = $"{fileName}{dirtyMark} — VelocityCSV";
 
         string indexingSuffix = _document.IsIndexingComplete ? "" : "+";
-        StatusRowsText.Text = $"Rows: {_document.DataRowCount:N0}{indexingSuffix}";
+        if (_dataView != null && _dataView.HasActiveFilters)
+        {
+            StatusRowsText.Text = $"Rows: {_dataView.ViewRowCount:N0} / {_document.DataRowCount:N0}";
+        }
+        else
+        {
+            StatusRowsText.Text = $"Rows: {_document.DataRowCount:N0}{indexingSuffix}";
+        }
+
         StatusColsText.Text = $"Cols: {_document.ColumnCount:N0}";
-        StatusEncodingText.Text = _document.Dialect.Encoding.EncodingName;
+
+        CsvEncodingOption srcEnc = _document.CurrentSourceEncodingOption;
+        CsvEncodingOption dstEnc = _document.TargetSaveEncodingOption;
+        BtnStatusEncoding.Content = srcEnc.Id == dstEnc.Id
+            ? srcEnc.DisplayName
+            : $"{srcEnc.DisplayName} → {dstEnc.DisplayName}";
+
         StatusFileSizeText.Text = string.IsNullOrEmpty(_document.FilePath)
             ? "Unsaved Buffer"
             : FormatBytes(_document.OriginalFileSizeBytes);

@@ -41,9 +41,13 @@ VelocityCsv/
 2. **SIMD Sparse Row-Offset Index (`SparseRowIndex`)**
    - Scans raw bytes with hardware SIMD `SearchValues<byte>` (AVX2 on x64, ARM64 NEON on Apple Silicon) while respecting RFC 4180 quoted multiline fields.
    - Records one 64-bit byte offset every 256 rows (~3.1 MB RAM per 100 million rows) with a 16-block LRU cache for `O(1)` viewport rendering.
-3. **Row Piece-Table & Wire-Speed Block-Copy Save (`CsvDocument`)**
-   - Instant `O(log N)` row insert/delete, `O(1)` column insert/delete/rename, multi-level Undo/Redo, and atomic block-copy saving.
-4. **Zero-Allocation Multi-Core Search & Regex Replace (`CsvSearchEngine`)**
+3. **Row Piece-Table, Column Drag-Reorder, Undo/Redo Stack & Wire-Speed Save (`CsvDocument`)**
+   - Instant `O(log N)` row insert/delete, `O(1)` drag-and-drop column reordering, inspectable multi-step **Undo / Redo History Stack**, and atomic block-copy saving.
+4. **Multi-Core Filtering & Multi-Column Sorting (`CsvDataView`)**
+   - Zero-allocation `ReadOnlySpan<char>` multi-column filtering (`text`, `=exact`, `!exclude`, `> 100`, `<= 50`, `(empty)`, `(not empty)`, `/regex/`) and parallel key-extracted multi-column sorting (`Auto` numeric/currency/ISO-date/text, `Numeric`, `Text`) with filtered/sorted CSV export.
+5. **Heuristic Encoding Detection & Conversion (`CsvEncodingService`)**
+   - Auto-detects `UTF-8`, `UTF-8 BOM`, `UTF-16 LE/BE` (with or without BOM), `Windows-1252`, `ISO-8859-1`, `Windows-1251`, `Shift-JIS`, `GB18030`, `Big5`, `EUC-KR`, and `US-ASCII`, with one-click **Reopen with Encoding** and undoable **Convert on Save**.
+6. **Zero-Allocation Multi-Core Search & Regex Replace (`CsvSearchEngine`)**
    - Matches directly against `ReadOnlySpan<char>` across all CPU cores with `.NET` Regex support, capture-group replacements (`$1`, `$2`, `${name}`), column scoping, live preview, and automatic disk-swap streaming for multi-million-cell edits.
 5. **Built-in Cross-Platform Auto-Updater (`AppUpdateChecker`)**
    - Checks GitHub Releases automatically, selects the matching OS & CPU architecture payload (`VelocityCsv.exe`, `VelocityCSV-macOS-arm64.app.zip`, or `VelocityCSV-macOS-x64.app.zip`), verifies payload size & header signature, and upgrades in place.

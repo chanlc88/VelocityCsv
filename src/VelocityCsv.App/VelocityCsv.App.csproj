@@ -9,7 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>VelocityCsv</AssemblyName>
     <Product>VelocityCSV</Product>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationIcon>Assets\VelocityCsv.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
