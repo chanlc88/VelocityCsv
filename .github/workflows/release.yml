@@ -42,7 +42,7 @@ jobs:
 
   build-macos:
     name: macOS Apple Silicon & Intel (.dmg & .app.zip)
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
