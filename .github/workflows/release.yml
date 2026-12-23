@@ -111,8 +111,9 @@ jobs:
           EOF
           )
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          mapfile -t ASSET_FILES < <(find release-assets -type f)
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSET_FILES[@]}" -R "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" release-assets/* --title "VelocityCSV ${TAG}" --notes "$NOTES"
+            gh release create "$TAG" "${ASSET_FILES[@]}" -R "${{ github.repository }}" --title "VelocityCSV ${TAG}" --notes "$NOTES"
           fi
